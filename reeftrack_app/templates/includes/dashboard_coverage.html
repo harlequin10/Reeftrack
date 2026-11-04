@@ -1,0 +1,650 @@
+<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css"/>
+<style>
+    .cov-wrap{--cov-accent:#0E7C86;margin-bottom:1.5rem;}
+    .cov-title{display:flex;align-items:center;gap:.5rem;font-size:.95rem;font-weight:700;color:var(--rt-navy);margin-bottom:.9rem;}
+    .cov-title i{color:var(--cov-accent);font-size:.85rem;}
+    .cov-actions{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;justify-content:flex-end;}
+    .cov-back{border:none;background:none;padding:0;font-size:.74rem;font-weight:600;color:var(--cov-accent);cursor:pointer;white-space:nowrap;}
+    .cov-back:hover{text-decoration:underline;}
+    .cov-toggle{display:inline-flex;align-items:center;gap:.35rem;font-size:.74rem;font-weight:600;color:#64748b;cursor:pointer;white-space:nowrap;user-select:none;margin:0;}
+    .cov-toggle input{width:.85rem;height:.85rem;margin:0;accent-color:var(--cov-accent);cursor:pointer;}
+    .cov-row{display:grid;grid-template-columns:1.75fr 1fr;gap:1rem;align-items:stretch;}
+    @media(max-width:991px){.cov-row{grid-template-columns:1fr;}}
+    .cov-card{background:#fff;border:1px solid #e5e7eb;border-radius:14px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.04);display:flex;flex-direction:column;}
+    .cov-head{display:flex;align-items:flex-start;justify-content:space-between;gap:.75rem;padding:1rem 1.15rem;border-bottom:1px solid #f1f5f9;}
+    .cov-head h6{margin:0;font-weight:700;color:var(--rt-navy);font-size:.9rem;display:flex;align-items:center;gap:.4rem;}
+    .cov-head h6 i{color:var(--cov-accent);}
+    .cov-sub{font-size:.76rem;color:#94a3b8;}
+    .cov-clear{border:1px solid #e5e7eb;background:#fff;border-radius:8px;padding:.3rem .65rem;font-size:.74rem;font-weight:600;color:#64748b;cursor:pointer;white-space:nowrap;transition:all .15s;}
+    .cov-clear:hover{color:#334155;border-color:#cbd5e1;background:#f8fafc;}
+    .cov-map-wrap{position:relative;padding:.6rem;}
+    .cov-map-stage{position:relative;}
+    .cov-filters{display:flex;flex-wrap:wrap;gap:.5rem;padding:.1rem .15rem .6rem;}
+    .cov-filter{display:flex;flex-direction:column;gap:.2rem;flex:1;min-width:120px;}
+    .cov-filter label{font-size:.64rem;text-transform:uppercase;letter-spacing:.6px;color:#94a3b8;font-weight:700;}
+    .cov-filter select{width:100%;font-size:.78rem;padding:.34rem .5rem;border:1px solid #e5e7eb;border-radius:8px;background:#fff;color:#334155;}
+    .cov-filter select:focus{outline:none;border-color:var(--cov-accent);box-shadow:0 0 0 2px rgba(14,124,134,.12);}
+    .cov-filter select:disabled{background:#f8fafc;color:#94a3b8;cursor:not-allowed;}
+    .cov-map{height:360px;border-radius:10px;overflow:hidden;background:#eef2f5;}
+    .cov-badge{position:absolute;top:.55rem;left:.55rem;z-index:500;background:#062E3f;color:#fff;font-size:.74rem;font-weight:600;padding:.32rem .7rem;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.2);}
+    .cov-legend{display:flex;flex-wrap:wrap;gap:.9rem;padding:.5rem 1.15rem .85rem;font-size:.72rem;color:#64748b;}
+    .cov-legend:empty{display:none;}
+    .cov-legend span{display:inline-flex;align-items:center;}
+    .cov-legend i{width:.7rem;height:.7rem;border-radius:50%;display:inline-block;margin-right:.3rem;}
+    .cov-stats-card{padding:0;}
+    .cov-body{padding:1rem 1.15rem;display:flex;flex-direction:column;gap:.85rem;flex:1;}
+    .cov-bar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:#eef2f5;}
+    .cov-seg{display:block;height:100%;transition:width .35s ease;}
+    .cov-seg-approved{background:#198754;}
+    .cov-seg-pending{background:#0d6efd;}
+    .cov-seg-rejected{background:#dc3545;}
+    .cov-rows{display:flex;flex-direction:column;gap:.1rem;}
+    .cov-row-item{display:flex;align-items:center;gap:.55rem;padding:.5rem .35rem;border-radius:8px;text-decoration:none;color:inherit;transition:background .15s;}
+    .cov-row-item:hover{background:#f8fafc;color:inherit;}
+    .cov-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0;}
+    .cov-lbl{font-size:.83rem;font-weight:600;color:#334155;}
+    .cov-cnt{margin-left:auto;font-size:.9rem;font-weight:800;color:var(--rt-navy);}
+    .cov-pct{font-size:.75rem;color:#94a3b8;min-width:38px;text-align:right;}
+    .cov-foot{font-size:.76rem;color:#94a3b8;border-top:1px solid #f1f5f9;padding-top:.7rem;margin-top:auto;}
+    .cov-empty{padding:1.5rem 1rem;text-align:center;color:#94a3b8;font-size:.82rem;}
+</style>
+
+<div class="cov-wrap" style="--cov-accent:{{ cov_accent|default:'#0E7C86' }};">
+    <div class="cov-title"><i class="fas fa-map-location-dot"></i> Assessment Coverage</div>
+    <div class="cov-row">
+        <div class="cov-card">
+            <div class="cov-head">
+                <div>
+                    <h6><i class="fas fa-map"></i> Where the data is</h6>
+                    <span class="cov-sub">Filter by province, municipality or status — or click the map</span>
+                </div>
+                <div class="cov-actions">
+                    <label class="cov-toggle" title="Show the last approved assessment's transects"><input type="checkbox" id="covTransects" checked> Approved transects</label>
+                    <button type="button" id="covBack" class="cov-back" style="display:none;"><i class="fas fa-arrow-left"></i> All provinces</button>
+                    <button type="button" id="covUndo" class="cov-clear" style="display:none;" title="Undo last filter change"><i class="fas fa-rotate-left"></i> Undo</button>
+                    <button type="button" id="covClear" class="cov-clear" style="display:none;"><i class="fas fa-times-circle"></i> Reset</button>
+                </div>
+            </div>
+            <div class="cov-map-wrap">
+                <div class="cov-filters">
+                    <div class="cov-filter">
+                        <label for="covProvFilter">Province</label>
+                        <select id="covProvFilter">
+                            <option value="">All provinces</option>
+                            {% for p in filter_provinces %}
+                            <option value="{{ p.id }}">{{ p.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="cov-filter">
+                        <label for="covMunFilter">Municipality</label>
+                        <select id="covMunFilter" disabled>
+                            <option value="">All municipalities</option>
+                        </select>
+                    </div>
+                    <div class="cov-filter">
+                        <label for="covStatusFilter">Status</label>
+                        <select id="covStatusFilter">
+                            <option value="all">All statuses</option>
+                            <option value="approved">Approved</option>
+                            <option value="submitted">Pending</option>
+                            <option value="rejected">Rejected</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="cov-map-stage">
+                    <div class="cov-badge" id="covBadge" style="display:none;"></div>
+                    <div id="covMap" class="cov-map"></div>
+                </div>
+            </div>
+            <div class="cov-legend" id="covLegend">
+                <span><i style="background:#198754"></i> Barangays with assessments</span>
+            </div>
+        </div>
+        <div class="cov-card">
+            <div class="cov-head">
+                <div>
+                    <h6><i class="fas fa-chart-pie"></i> Status Breakdown</h6>
+                    <span class="cov-sub" id="covScope">All provinces</span>
+                </div>
+            </div>
+            <div class="cov-body">
+                <div class="cov-bar">
+                    <span class="cov-seg cov-seg-approved" id="covBarApproved" style="width:{% if cov_total %}{% widthratio cov_approved cov_total 100 %}{% else %}0{% endif %}%"></span>
+                    <span class="cov-seg cov-seg-pending" id="covBarPending" style="width:{% if cov_total %}{% widthratio cov_pending cov_total 100 %}{% else %}0{% endif %}%"></span>
+                    <span class="cov-seg cov-seg-rejected" id="covBarRejected" style="width:{% if cov_total %}{% widthratio cov_rejected cov_total 100 %}{% else %}0{% endif %}%"></span>
+                </div>
+                <div class="cov-rows">
+                    <a href="{{ cov_list_url }}{% if cov_filter_by_status %}?status=approved{% endif %}" class="cov-row-item">
+                        <span class="cov-dot" style="background:#198754"></span>
+                        <span class="cov-lbl">Approved</span>
+                        <span class="cov-cnt" id="covCntApproved">{{ cov_approved }}</span>
+                        <span class="cov-pct" id="covPctApproved">{% if cov_total %}{% widthratio cov_approved cov_total 100 %}{% else %}0{% endif %}%</span>
+                    </a>
+                    <a href="{{ cov_list_url }}{% if cov_filter_by_status %}?status=submitted{% endif %}" class="cov-row-item">
+                        <span class="cov-dot" style="background:#0d6efd"></span>
+                        <span class="cov-lbl">Pending</span>
+                        <span class="cov-cnt" id="covCntPending">{{ cov_pending }}</span>
+                        <span class="cov-pct" id="covPctPending">{% if cov_total %}{% widthratio cov_pending cov_total 100 %}{% else %}0{% endif %}%</span>
+                    </a>
+                    <a href="{{ cov_list_url }}{% if cov_filter_by_status %}?status=rejected{% endif %}" class="cov-row-item">
+                        <span class="cov-dot" style="background:#dc3545"></span>
+                        <span class="cov-lbl">Rejected</span>
+                        <span class="cov-cnt" id="covCntRejected">{{ cov_rejected }}</span>
+                        <span class="cov-pct" id="covPctRejected">{% if cov_total %}{% widthratio cov_rejected cov_total 100 %}{% else %}0{% endif %}%</span>
+                    </a>
+                </div>
+                <div class="cov-foot"><span id="covFootTotal">{{ cov_total }}</span> assessment{{ cov_total|pluralize }} on record</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="/static/vendor/leaflet/leaflet.js"></script>
+<script>
+(function () {
+    var el = document.getElementById('covMap');
+    if (!el || typeof L === 'undefined') return;
+
+    var mapUrl = '{% url cov_map_name %}';
+    var statsUrl = '{% url cov_stats_name %}';
+    var map = L.map('covMap', { scrollWheelZoom: true }).setView([12.8797, 121.7740], 6);
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Tiles &copy; Esri', maxZoom: 18, maxNativeZoom: 16
+    }).addTo(map);
+    var transectLayer = L.layerGroup().addTo(map);
+
+    var STATUS_COLORS = { approved: '#198754', submitted: '#0d6efd', rejected: '#dc3545' };
+    var COVERED_COLOR = '#198754';
+    var BASE_STYLE = { color: '#94a3b8', weight: 1, opacity: .85, fillColor: '#e2e8f0', fillOpacity: .45 };
+    var BASE_HOVER = { color: '#d97706', weight: 1.8, opacity: 1, fillColor: '#e2e8f0', fillOpacity: .55 };
+
+    var baseLayers = [];
+    var baseById = {};
+    var baseLayerById = {};
+    var layers = {};       // assessed barangay polygons
+    var byId = {};         // assessed barangay data
+    var allBounds = L.latLngBounds([]);
+    var level = 'province';
+    var provId = null;
+    var munId = null;
+    var statusFilter = 'all';
+    var lastLabel = null;
+    var visibleCount = 0;
+    var tintCount = 0;
+    var transectShallow = 0;
+    var transectDeep = 0;
+    var showTransects = true;
+    var history = [];
+    var mapSeq = 0;
+    var statsSeq = 0;
+
+    var badge = document.getElementById('covBadge');
+    var clearBtn = document.getElementById('covClear');
+    var undoBtn = document.getElementById('covUndo');
+    var backBtn = document.getElementById('covBack');
+    var provSel = document.getElementById('covProvFilter');
+    var munSel = document.getElementById('covMunFilter');
+    var statusSel = document.getElementById('covStatusFilter');
+    var transectToggle = document.getElementById('covTransects');
+
+    function statusLabel() {
+        if (statusFilter === 'submitted') return 'pending';
+        return statusFilter;
+    }
+
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+
+    function barColor(item) {
+        if (statusFilter !== 'all') return STATUS_COLORS[statusFilter];
+        return COVERED_COLOR;
+    }
+
+    // Light tint on provinces/municipalities that hold data, so the area is
+    // obvious even when the assessed barangays are small on screen.
+    function tintStyle(item) {
+        var color;
+        if (statusFilter !== 'all') {
+            color = (item[statusFilter] || 0) > 0 ? STATUS_COLORS[statusFilter] : null;
+        } else {
+            color = (item.total || 0) > 0 ? COVERED_COLOR : null;
+        }
+        if (!color) return null;
+        return { color: color, weight: 1.5, opacity: .9, fillColor: color, fillOpacity: .22 };
+    }
+
+    function tooltip(item, kind) {
+        var where = (kind === 'barangay' && item.municipality) ? (' · ' + item.municipality) : '';
+        var bits = [item.total + ' assessment' + (item.total === 1 ? '' : 's')];
+        if (item.approved) bits.push(item.approved + ' approved');
+        if (item.submitted) bits.push(item.submitted + ' pending');
+        if (item.rejected) bits.push(item.rejected + ' rejected');
+        return item.name + where + ' — ' + bits.join(' · ');
+    }
+
+    function popupHtml(item) {
+        var where = [item.municipality].filter(Boolean).join(', ');
+        var color = STATUS_COLORS[statusFilter] || COVERED_COLOR;
+        var latest = item.approved_transects;
+        return '<div style="font-size:.8rem;line-height:1.45;">' +
+            '<strong>' + esc(item.name) + '</strong>' +
+            (where ? '<br>' + esc(where) : '') +
+            '<br><span style="color:' + color + ';font-weight:700;">' + item.total + '</span> assessment' +
+            (item.total === 1 ? '' : 's') +
+            '<br>' + item.approved + ' approved · ' + item.submitted + ' pending · ' + item.rejected + ' rejected' +
+            (latest ? '<br><span style="color:#64748b;">Last approved: ' + esc(latest.date) + '</span>' : '') +
+            '</div>';
+    }
+
+    function clearAll() {
+        baseLayers.forEach(function (l) { map.removeLayer(l); });
+        Object.keys(layers).forEach(function (id) { map.removeLayer(layers[id]); });
+        baseLayers = []; baseById = {}; baseLayerById = {}; layers = {}; byId = {};
+        allBounds = L.latLngBounds([]); visibleCount = 0; tintCount = 0;
+        transectLayer.clearLayers(); transectShallow = 0; transectDeep = 0;
+    }
+
+    // Administrative polygons: neutral context + a light tint where data lives.
+    function drawBase(items, kind) {
+        items.forEach(function (item) {
+            if (!item.boundary) return;
+            baseById[item.id] = item;
+            var layer = L.geoJSON(item.boundary, { style: tintStyle(item) || BASE_STYLE });
+            layer.bindTooltip(tooltip(item, kind), { sticky: true });
+            layer.on('mouseover', function () { layer.setStyle(BASE_HOVER); });
+            layer.on('mouseout', function () {
+                layer.setStyle(tintStyle(item) || BASE_STYLE);
+            });
+            layer.on('click', function () {
+                if (kind === 'province') selectProvince(item.id);
+                else selectMunicipality(item.id);
+            });
+            layer.addTo(map);
+            baseLayers.push(layer);
+            baseLayerById[item.id] = layer;
+            var b = layer.getBounds();
+            if (b && b.isValid()) allBounds.extend(b);
+        });
+    }
+
+    function drawBaseBoundary(boundary) {
+        if (!boundary) return;
+        var layer = L.geoJSON(boundary, { style: BASE_STYLE });
+        layer.addTo(map);
+        baseLayers.push(layer);
+        var b = layer.getBounds();
+        if (b && b.isValid()) allBounds.extend(b);
+    }
+
+    // Coloured polygons are always barangays, regardless of drill-down level.
+    function drawBarangays(items) {
+        items.forEach(function (item) {
+            byId[item.id] = item;
+            if (!item.boundary) return;
+            var color = barColor(item);
+            var layer = L.geoJSON(item.boundary, {
+                style: { color: color, weight: 1.2, opacity: .95, fillColor: color, fillOpacity: .7 }
+            });
+            layer.bindTooltip(tooltip(item, 'barangay'), { sticky: true });
+            layer.bindPopup(popupHtml(item));
+            layer.on('click', function () { selectBarangay(item); });
+            layer.on('mouseover', function () { layer.setStyle({ weight: 2.2, fillOpacity: .85 }); });
+            layer.on('mouseout', function () { layer.setStyle({ weight: 1.2, fillOpacity: .7 }); });
+            layers[item.id] = layer;
+        });
+        applyVisibility();
+    }
+
+    // Transects of the barangay's most recent approved assessment.
+    function approvedTransects(item) {
+        return item.approved_transects || null;
+    }
+
+    // Only draw lines that actually sit on/next to the barangay, so old test
+    // coordinates stored elsewhere in the world never appear on the map.
+    function nearBarangay(layer, line) {
+        var b = layer.getBounds();
+        if (!b || !b.isValid()) return false;
+        var pad = 0.2;
+        var s = b.getSouth() - pad, n = b.getNorth() + pad;
+        var w = b.getWest() - pad, e = b.getEast() + pad;
+        return line.every(function (pt) {
+            return pt[0] >= s && pt[0] <= n && pt[1] >= w && pt[1] <= e;
+        });
+    }
+
+    // Shallow = cyan solid, deep = blue dashed, same colours as the public map.
+    function drawTransects() {
+        transectLayer.clearLayers();
+        transectShallow = 0;
+        transectDeep = 0;
+        if (!showTransects) return;
+        Object.keys(layers).forEach(function (id) {
+            var item = byId[id];
+            var lyr = layers[id];
+            var keep = (statusFilter === 'all') || ((item[statusFilter] || 0) > 0);
+            if (!keep) return;
+            var latest = approvedTransects(item);
+            if (!latest || !latest.transects) return;
+            latest.transects.forEach(function (t) {
+                var label = item.name + ' · transect ' + t.n;
+                if (t.s && nearBarangay(lyr, t.s)) {
+                    L.polyline(t.s, { color: '#0dcaf0', weight: 4, opacity: 1 })
+                        .bindTooltip(label + ' (shallow)', { sticky: true })
+                        .addTo(transectLayer);
+                    transectShallow++;
+                }
+                if (t.d && nearBarangay(lyr, t.d)) {
+                    L.polyline(t.d, { color: '#0d6efd', weight: 4, opacity: 1, dashArray: '5 4' })
+                        .bindTooltip(label + ' (deep)', { sticky: true })
+                        .addTo(transectLayer);
+                    transectDeep++;
+                }
+            });
+        });
+        if (transectShallow || transectDeep) {
+            // Keep lines above the barangay fills.
+            transectLayer.removeFrom(map);
+            transectLayer.addTo(map);
+        }
+    }
+
+    function applyVisibility() {
+        visibleCount = 0;
+        Object.keys(layers).forEach(function (id) {
+            var item = byId[id];
+            var layer = layers[id];
+            var keep = (statusFilter === 'all') || ((item[statusFilter] || 0) > 0);
+            if (keep) {
+                var color = barColor(item);
+                layer.setStyle({ color: color, weight: 1.2, opacity: .95, fillColor: color, fillOpacity: .7 });
+                if (!map.hasLayer(layer)) layer.addTo(map);
+                visibleCount++;
+            } else if (map.hasLayer(layer)) {
+                map.removeLayer(layer);
+            }
+        });
+        tintCount = 0;
+        Object.keys(baseLayerById).forEach(function (id) {
+            var style = tintStyle(baseById[id]);
+            if (style) tintCount++;
+            baseLayerById[id].setStyle(style || BASE_STYLE);
+        });
+        drawTransects();
+        return visibleCount;
+    }
+
+    function fitBase() {
+        if (allBounds.isValid()) map.fitBounds(allBounds, { padding: [20, 20] });
+    }
+
+    function populateMunicipalities(munis) {
+        munSel.innerHTML = '<option value="">All municipalities</option>';
+        munis.forEach(function (m) {
+            var o = document.createElement('option');
+            o.value = m.id; o.textContent = m.name;
+            munSel.appendChild(o);
+        });
+        munSel.disabled = false;
+        if (munId) munSel.value = String(munId);
+    }
+
+    function reloadMap() {
+        var seq = ++mapSeq;
+        var params = [];
+        if (provId) params.push('province_id=' + provId);
+        if (munId) params.push('municipality_id=' + munId);
+        var url = mapUrl + (params.length ? ('?' + params.join('&')) : '');
+        fetch(url).then(function (r) { return r.json(); }).then(function (d) {
+            if (seq !== mapSeq) return;  // a newer request superseded this one
+            if (d.municipalities) populateMunicipalities(d.municipalities);
+            clearAll();
+            level = d.level || 'province';
+            if (level === 'barangay') {
+                drawBaseBoundary(d.municipality_boundary);
+            } else if (level === 'municipality') {
+                drawBase(d.municipalities || [], 'municipality');
+            } else {
+                drawBase(d.provinces || [], 'province');
+            }
+            drawBarangays(d.barangays || []);
+            fitBase();
+            if (d.province && provSel) provSel.value = String(d.province.id);
+            if (munId && munSel) munSel.value = String(munId);
+            updateLegend();
+            updateChrome();
+        }).catch(function () {});
+    }
+
+    function selectBarangay(item) {
+        var lyr = layers[item.id];
+        if (!lyr) return;
+        var b = lyr.getBounds();
+        if (b && b.isValid()) map.fitBounds(b, { padding: [40, 40], maxZoom: 14 });
+        lyr.openPopup();
+    }
+
+    function updateLegend() {
+        var lg = document.getElementById('covLegend');
+        if (!lg) return;
+        var parts = [];
+        var color = statusFilter === 'all' ? COVERED_COLOR : STATUS_COLORS[statusFilter];
+        var scope = statusFilter === 'all' ? '' : (statusLabel() + ' ');
+        if (tintCount > 0) {
+            var adminWord = level === 'municipality' ? 'Municipalities' : 'Provinces';
+            parts.push('<span><i style="background:' + color + ';opacity:.4"></i> ' +
+                adminWord + ' with ' + scope + 'assessments</span>');
+        }
+        if (visibleCount > 0) {
+            parts.push('<span><i style="background:' + color + '"></i> Barangays with ' +
+                scope + 'assessments</span>');
+        }
+        if (transectShallow > 0) {
+            parts.push('<span><i style="width:.9rem;height:3px;border-radius:2px;background:#0dcaf0"></i> Shallow transects (last approved)</span>');
+        }
+        if (transectDeep > 0) {
+            parts.push('<span><i style="width:.9rem;height:3px;border-radius:2px;background:#0d6efd"></i> Deep transects (last approved)</span>');
+        }
+        lg.innerHTML = parts.join('');
+    }
+
+    function setNum(id, v) { var e = document.getElementById(id); if (e) e.textContent = v; }
+    function setW(id, w) { var e = document.getElementById(id); if (e) e.style.width = w + '%'; }
+
+    function scopeText(d) {
+        var provName = (provId && provSel && provSel.selectedIndex >= 0)
+            ? provSel.options[provSel.selectedIndex].text : '';
+        if (munId) return (provName ? provName + ' — ' : '') + (d.label || 'Selected municipality');
+        if (provId) return d.label || provName || 'Selected province';
+        return 'All provinces';
+    }
+
+    function updateNumbers(d) {
+        setNum('covCntApproved', d.approved);
+        setNum('covCntPending', d.pending);
+        setNum('covCntRejected', d.rejected);
+        var t = d.total || 0;
+        function pctVal(v) { return t > 0 ? Math.round(v / t * 100) : 0; }
+        setNum('covPctApproved', pctVal(d.approved) + '%');
+        setNum('covPctPending', pctVal(d.pending) + '%');
+        setNum('covPctRejected', pctVal(d.rejected) + '%');
+        setW('covBarApproved', pctVal(d.approved));
+        setW('covBarPending', pctVal(d.pending));
+        setW('covBarRejected', pctVal(d.rejected));
+        setNum('covFootTotal', t);
+        setNum('covScope', scopeText(d));
+        lastLabel = d.label || null;
+    }
+
+    function updateChrome() {
+        clearBtn.style.display = (provId || statusFilter !== 'all') ? '' : 'none';
+        if (munId) {
+            backBtn.style.display = '';
+            backBtn.innerHTML = '<i class="fas fa-arrow-left"></i> All municipalities';
+        } else if (provId) {
+            backBtn.style.display = '';
+            backBtn.innerHTML = '<i class="fas fa-arrow-left"></i> All provinces';
+        } else {
+            backBtn.style.display = 'none';
+        }
+
+        if (visibleCount === 0) {
+            badge.style.display = '';
+            badge.textContent = statusFilter === 'all'
+                ? 'No assessed barangays in this area'
+                : 'No barangays with ' + statusLabel() + ' assessments';
+            return;
+        }
+
+        var scope = scopeText({ label: lastLabel });
+        if (statusFilter === 'all') {
+            badge.style.display = (scope === 'All provinces') ? 'none' : '';
+            badge.textContent = scope;
+        } else {
+            badge.style.display = '';
+            badge.textContent = statusLabel() + ' · ' + scope;
+        }
+    }
+
+    function fetchStats() {
+        var seq = ++statsSeq;
+        var params = [];
+        if (provId) params.push('province_id=' + provId);
+        if (munId) params.push('municipality_id=' + munId);
+        var url = statsUrl + (params.length ? ('?' + params.join('&')) : '');
+        fetch(url).then(function (r) { return r.json(); }).then(function (d) {
+            if (seq !== statsSeq) return;  // ignore out-of-order responses
+            updateNumbers(d);
+            updateChrome();
+        }).catch(function () {});
+    }
+
+    function sameState(a, b) {
+        return String(a.provId) === String(b.provId) &&
+            String(a.munId) === String(b.munId) &&
+            a.statusFilter === b.statusFilter;
+    }
+
+    function currentState() {
+        return { provId: provId, munId: munId, statusFilter: statusFilter };
+    }
+
+    function pushHistory() {
+        var now = currentState();
+        if (history.length && sameState(history[history.length - 1], now)) return;
+        history.push(now);
+        if (history.length > 40) history.shift();
+        updateUndo();
+    }
+
+    function updateUndo() {
+        if (!undoBtn) return;
+        undoBtn.style.display = history.length ? '' : 'none';
+    }
+
+    function restoreState(s) {
+        statusFilter = s.statusFilter;
+        if (statusSel) statusSel.value = statusFilter;
+        provId = s.provId;
+        munId = s.munId;
+        if (provSel) provSel.value = provId ? String(provId) : '';
+        if (munId) {
+            if (munSel) munSel.value = String(munId);
+        } else {
+            munSel.innerHTML = '<option value="">All municipalities</option>';
+            munSel.disabled = !provId;
+            munSel.value = '';
+        }
+        reloadMap();
+        fetchStats();
+        updateUndo();
+    }
+
+    function undo() {
+        var now = currentState();
+        while (history.length) {
+            var s = history.pop();
+            if (!sameState(s, now)) { restoreState(s); return; }
+        }
+        updateUndo();
+    }
+
+    function selectProvince(id) {
+        pushHistory();
+        provId = id;
+        munId = null;
+        if (provSel) provSel.value = String(id);
+        reloadMap();
+        fetchStats();
+    }
+
+    function selectMunicipality(id) {
+        pushHistory();
+        munId = id;
+        if (munSel) munSel.value = String(id);
+        reloadMap();
+        fetchStats();
+    }
+
+    function backToMunicipalities() {
+        pushHistory();
+        munId = null;
+        if (munSel) munSel.value = '';
+        reloadMap();
+        fetchStats();
+    }
+
+    function backToProvinces(record) {
+        if (record !== false) pushHistory();
+        provId = null;
+        munId = null;
+        if (provSel) provSel.value = '';
+        munSel.innerHTML = '<option value="">All municipalities</option>';
+        munSel.disabled = true;
+        reloadMap();
+        fetchStats();
+    }
+
+    function resetAll() {
+        pushHistory();
+        statusFilter = 'all';
+        if (statusSel) statusSel.value = 'all';
+        backToProvinces(false);
+        updateUndo();
+    }
+
+    if (provSel) provSel.addEventListener('change', function () {
+        if (this.value) selectProvince(this.value); else backToProvinces();
+    });
+    if (munSel) munSel.addEventListener('change', function () {
+        if (this.value) selectMunicipality(this.value);
+        else if (munId) backToMunicipalities();
+    });
+    if (statusSel) statusSel.addEventListener('change', function () {
+        if (this.value === statusFilter) return;
+        pushHistory();
+        statusFilter = this.value;
+        applyVisibility();
+        updateLegend();
+        updateChrome();
+    });
+    if (transectToggle) transectToggle.addEventListener('change', function () {
+        showTransects = this.checked;
+        drawTransects();
+        updateLegend();
+    });
+    backBtn.addEventListener('click', function (e) {
+        e.preventDefault();
+        if (munId) backToMunicipalities(); else backToProvinces();
+    });
+    if (undoBtn) undoBtn.addEventListener('click', function (e) { e.preventDefault(); undo(); });
+    clearBtn.addEventListener('click', function (e) { e.preventDefault(); resetAll(); });
+
+    updateUndo();
+    reloadMap();
+})();
+</script>

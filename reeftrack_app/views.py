@@ -17,7 +17,7 @@ from django.urls import reverse
 from django.db.models import Count, Q, Prefetch, Case, When, Value, Exists, OuterRef
 from django.db import transaction
 from django.core.cache import cache
-from .geoutils import centroid_of, parse_geometry_file, parse_manual_polygon, parse_decimal as _parse_decimal
+from .geoutils import centroid_of, parse_geometry_file, parse_manual_polygon, parse_decimal as _parse_decimal, apply_boundary_simple
 from channels.layers import get_channel_layer
 from asgiref.sync import async_to_sync
 from django.utils import timezone
@@ -75,6 +75,20 @@ def notify_notification_refresh(user_id):
         pass
 
 
+def _location_boundary_json(location):
+    """Serialize a location's simplified boundary to a JSON string (or 'null')."""
+    boundary = getattr(location, 'boundary_simple', None) if location else None
+    return json.dumps(boundary) if boundary else 'null'
+
+
+def _assessment_boundary_context(assessment):
+    """Barangay + municipality boundary JSON strings for map overlays."""
+    return {
+        'barangay_boundary': _location_boundary_json(assessment.barangay),
+        'municipality_boundary': _location_boundary_json(assessment.municipality),
+    }
+
+
 def home(request):
     """Public home page"""
     recent_assessments = Assessment.objects.filter(
@@ -130,6 +144,7 @@ def public_assessment_detail(request, assessment_id):
         'transects': transects,
         'parsed_species': parsed_species,
         'has_species_records': has_species_records,
+        **_assessment_boundary_context(assessment),
     })
 
 def about(request):
@@ -312,68 +327,408 @@ def complete_google_profile(request):
 
     return render(request, 'profile/complete_google.html', {'form': form})
 
-@login_required
-@admin_required
-def admin_dashboard(request):
-    """Admin dashboard with user stats and assessment stats"""
-    from django.db.models import Count, Q, Avg
+def _dashboard_assessment_summary(province_id=None, municipality_id=None, base_qs=None):
+    """Assessment stats (optionally scoped to a province/municipality) plus the
+    recent approved/pending lists used by the admin dashboard."""
     from django.utils import timezone
     from datetime import timedelta
 
+    qs = base_qs if base_qs is not None else Assessment.objects.all()
+    if municipality_id:
+        qs = qs.filter(municipality_id=municipality_id)
+    elif province_id:
+        qs = qs.filter(municipality__province_id=province_id)
+
+    thirty_days_ago = timezone.now() - timedelta(days=30)
+    return {
+        'total_assessments': qs.count(),
+        'pending_assessments': qs.filter(status='submitted').count(),
+        'approved_assessments': qs.filter(status='approved').count(),
+        'rejected_assessments': qs.filter(status='rejected').count(),
+        'recent_uploads': qs.filter(created_at__gte=thirty_days_ago).count(),
+        'recent_approvals': qs.filter(approved_at__gte=thirty_days_ago).count(),
+        'recent_approved': (
+            qs.filter(status='approved')
+            .select_related('municipality', 'barangay', 'uploaded_by')
+            .order_by('-approved_at')[:5]
+        ),
+        'recent_pending': (
+            qs.filter(status='submitted')
+            .select_related('municipality', 'barangay', 'uploaded_by')
+            .order_by('-created_at')[:5]
+        ),
+    }
+
+
+@login_required
+@admin_required
+def admin_dashboard(request):
+    """Admin dashboard with user stats, assessment stats and a filterable coverage map."""
+    from django.db.models import Count
+
     total_users = User.objects.count()
-    
+
     # Only count pending contributors (admins and curators are auto-approved)
     pending_count = UserProfile.objects.filter(role='contributor', status='pending').count()
     approved_count = UserProfile.objects.filter(status='approved').count()
-    
-    # Assessment stats
-    pending_assessments = Assessment.objects.filter(status='submitted').count()
-    total_assessments = Assessment.objects.count()
-    approved_assessments = Assessment.objects.filter(status='approved').count()
-    rejected_assessments = Assessment.objects.filter(status='rejected').count()
-    
+
     # Location & species stats
     total_provinces = Province.objects.count()
     total_municipalities = Municipality.objects.count()
     total_barangays = Barangay.objects.count()
     total_species = Species.objects.count()
     total_families = Species.objects.values('major_category').distinct().count()
-    
-    # Recent activity (last 30 days)
-    thirty_days_ago = timezone.now() - timedelta(days=30)
-    recent_uploads = Assessment.objects.filter(created_at__gte=thirty_days_ago).count()
-    recent_approvals = Assessment.objects.filter(approved_at__gte=thirty_days_ago).count()
-    
-    # Recent approved assessments
-    recent_approved = Assessment.objects.filter(
-        status='approved'
-    ).select_related('municipality', 'barangay', 'uploaded_by').order_by('-approved_at')[:5]
-    
-    # Recent pending reviews
-    recent_pending = Assessment.objects.filter(
-        status='submitted'
-    ).select_related('municipality', 'barangay', 'uploaded_by').order_by('-created_at')[:5]
-    
+
+    # Coverage: locations that actually have at least one assessment
+    assessed_municipalities = Assessment.objects.values('municipality_id').distinct().count()
+    assessed_barangays = Assessment.objects.values('barangay_id').distinct().count()
+    assessed_provinces = Assessment.objects.values('municipality__province_id').distinct().count()
+
     context = {
         'total_users': total_users,
         'pending_count': pending_count,
         'approved_count': approved_count,
-        'pending_assessments': pending_assessments,
-        'total_assessments': total_assessments,
-        'approved_assessments': approved_assessments,
-        'rejected_assessments': rejected_assessments,
         'total_provinces': total_provinces,
         'total_municipalities': total_municipalities,
         'total_barangays': total_barangays,
         'total_species': total_species,
         'total_families': total_families,
-        'recent_uploads': recent_uploads,
-        'recent_approvals': recent_approvals,
-        'recent_approved': recent_approved,
-        'recent_pending': recent_pending,
+        'assessed_municipalities': assessed_municipalities,
+        'assessed_barangays': assessed_barangays,
+        'assessed_provinces': assessed_provinces,
     }
-    
+    context.update(_dashboard_assessment_summary())
+    context['filter_provinces'] = Province.objects.order_by('name').only('id', 'name')
+
     return render(request, 'admin/dashboard.html', context)
+
+
+@login_required
+@admin_required
+def admin_dashboard_map(request):
+    """AJAX: map geometry + assessment counts for the admin dashboard.
+
+    The level follows the current drill-down:
+      - no province            -> province polygons
+      - province               -> that province's municipality polygons
+      - province + municipality -> that municipality's barangay polygons
+
+    Every item carries per-status counts so the client can narrow the map by
+    status without another request.
+    """
+    province_id, municipality_id = _coverage_map_ids(request)
+    resp = JsonResponse(_coverage_map_payload(
+        Assessment.objects.all(), province_id, municipality_id))
+    resp['Cache-Control'] = 'no-store'
+    return resp
+
+
+def _coverage_map_ids(request):
+    province_id = request.GET.get('province_id') or None
+    if province_id and not str(province_id).isdigit():
+        province_id = None
+    municipality_id = request.GET.get('municipality_id') or None
+    if municipality_id and not str(municipality_id).isdigit():
+        municipality_id = None
+    return province_id, municipality_id
+
+
+def _coverage_map_payload(base_qs, province_id=None, municipality_id=None):
+    """Map geometry + per-status counts for the current drill-down level.
+
+    Administrative polygons are only context; coverage colour always comes from
+    the assessed barangays returned alongside them.
+    """
+    if municipality_id:
+        municipality = (Municipality.objects.select_related('province')
+                        .only('id', 'name', 'boundary_simple', 'province_id',
+                              'province__id', 'province__name')
+                        .filter(id=municipality_id).first())
+        if municipality:
+            province = municipality.province
+            return {
+                'level': 'barangay',
+                'province': {'id': province.id, 'name': province.name},
+                'municipality': {'id': municipality.id, 'name': municipality.name},
+                'municipality_boundary': municipality.boundary_simple,
+                'municipalities': list(
+                    Municipality.objects.filter(province_id=province.id)
+                    .order_by('name').values('id', 'name')
+                ),
+                'barangays': _assessed_barangays(
+                    base_qs, municipality_id=municipality.id),
+            }
+
+    if province_id:
+        province = Province.objects.filter(id=province_id).only('id', 'name').first()
+        return {
+            'level': 'municipality',
+            'province': {'id': province.id, 'name': province.name} if province else None,
+            'municipalities': _municipality_coverage(province_id, base_qs),
+            'barangays': _assessed_barangays(base_qs, province_id=province_id),
+        }
+
+    return {
+        'level': 'province',
+        'provinces': _province_coverage(base_qs),
+        'barangays': _assessed_barangays(base_qs),
+    }
+
+
+def _province_coverage(base_qs):
+    """Province polygons + per-province assessment counts for a base queryset."""
+    from django.db.models import Count
+
+    prov_counts = {}
+    for pid, status, cnt in base_qs.values_list(
+        'municipality__province_id', 'status'
+    ).annotate(c=Count('id')):
+        prov_counts.setdefault(pid, {})[status] = cnt
+
+    provinces = []
+    for p in Province.objects.defer('boundary').order_by('name'):
+        sc = prov_counts.get(p.id, {})
+        provinces.append({
+            'id': p.id,
+            'name': p.name,
+            'boundary': p.boundary_simple,
+            'total': sum(sc.values()),
+            'approved': sc.get('approved', 0),
+            'submitted': sc.get('submitted', 0),
+            'rejected': sc.get('rejected', 0),
+        })
+    return provinces
+
+
+def _approved_transect_map(base_qs, barangay_ids):
+    """Transects of each barangay's most recent approved assessment.
+
+    Returned shape::
+
+        {barangay_id: {'assessment_id': .., 'date': 'YYYY-MM-DD',
+                       'transects': [{'n': 1, 's': [[lat, lng], [lat, lng]],
+                                      'd': [[lat, lng], [lat, lng]]}, ...]}}
+    """
+    if not barangay_ids:
+        return {}
+
+    rows = (base_qs.filter(barangay_id__in=barangay_ids, status='approved')
+            .order_by('barangay_id', '-assessment_date', '-approved_at', '-created_at')
+            .values_list('id', 'barangay_id', 'assessment_date'))
+    latest = {}
+    dates = {}
+    for aid, bid, date in rows:
+        dates[aid] = date
+        latest.setdefault(bid, aid)
+    if not latest:
+        return {}
+
+    lines = {}
+    rows = (Transect.objects.filter(assessment_id__in=set(latest.values()))
+            .order_by('assessment_id', 'transect_number')
+            .values('assessment_id', 'transect_number',
+                    'shallow_start_lat', 'shallow_start_lng',
+                    'shallow_end_lat', 'shallow_end_lng',
+                    'deep_start_lat', 'deep_start_lng',
+                    'deep_end_lat', 'deep_end_lng'))
+    for t in rows:
+        item = {'n': t['transect_number']}
+        s = (t['shallow_start_lat'], t['shallow_start_lng'],
+             t['shallow_end_lat'], t['shallow_end_lng'])
+        if all(v is not None for v in s):
+            item['s'] = [[float(s[0]), float(s[1])], [float(s[2]), float(s[3])]]
+        d = (t['deep_start_lat'], t['deep_start_lng'],
+             t['deep_end_lat'], t['deep_end_lng'])
+        if all(v is not None for v in d):
+            item['d'] = [[float(d[0]), float(d[1])], [float(d[2]), float(d[3])]]
+        if 's' in item or 'd' in item:
+            lines.setdefault(t['assessment_id'], []).append(item)
+
+    out = {}
+    for bid, aid in latest.items():
+        if aid in lines:
+            date = dates[aid]
+            out[bid] = {
+                'assessment_id': aid,
+                'date': str(date) if date else '',
+                'transects': lines[aid],
+            }
+    return out
+
+
+def _assessed_barangays(base_qs, province_id=None, municipality_id=None):
+    """Barangays that carry assessments (optionally scoped) with per-status counts."""
+    from django.db.models import Count
+
+    qs = base_qs
+    if municipality_id:
+        qs = qs.filter(municipality_id=municipality_id)
+    elif province_id:
+        qs = qs.filter(municipality__province_id=province_id)
+
+    counts = {}
+    for bid, status, cnt in qs.values_list(
+        'barangay_id', 'status'
+    ).annotate(c=Count('id')):
+        counts.setdefault(bid, {})[status] = cnt
+    if not counts:
+        return []
+
+    latest_map = _approved_transect_map(qs, list(counts.keys()))
+
+    out = []
+    rows = (Barangay.objects.filter(id__in=list(counts.keys()))
+            .select_related('municipality')
+            .only('id', 'name', 'municipality_id', 'boundary_simple',
+                  'municipality__name', 'municipality__province_id')
+            .order_by('name'))
+    for b in rows:
+        sc = counts.get(b.id, {})
+        out.append({
+            'id': b.id,
+            'name': b.name,
+            'municipality': b.municipality.name if b.municipality_id else None,
+            'municipality_id': b.municipality_id,
+            'province_id': b.municipality.province_id if b.municipality_id else None,
+            'boundary': b.boundary_simple,
+            'total': sum(sc.values()),
+            'approved': sc.get('approved', 0),
+            'submitted': sc.get('submitted', 0),
+            'rejected': sc.get('rejected', 0),
+            'approved_transects': latest_map.get(b.id),
+        })
+    return out
+
+
+def _barangay_coverage(municipality_id, base_qs):
+    """Barangays that carry assessments in a municipality, with per-status counts."""
+    return _assessed_barangays(base_qs, municipality_id=municipality_id)
+
+
+def _municipality_coverage(province_id, base_qs):
+    """Municipality polygons + per-municipality assessment counts within a province."""
+    from django.db.models import Count
+
+    mun_counts = {}
+    for mid, status, cnt in base_qs.filter(
+        municipality__province_id=province_id
+    ).values_list('municipality_id', 'status').annotate(c=Count('id')):
+        mun_counts.setdefault(mid, {})[status] = cnt
+
+    municipalities = []
+    for m in Municipality.objects.filter(province_id=province_id).defer('boundary').order_by('name'):
+        sc = mun_counts.get(m.id, {})
+        municipalities.append({
+            'id': m.id,
+            'name': m.name,
+            'boundary': m.boundary_simple,
+            'total': sum(sc.values()),
+            'approved': sc.get('approved', 0),
+            'submitted': sc.get('submitted', 0),
+            'rejected': sc.get('rejected', 0),
+        })
+    return municipalities
+
+
+def _dashboard_stats_payload(base_qs, province_id=None, municipality_id=None):
+    """Numeric status summary (optionally scoped) for dashboard maps."""
+    summary = _dashboard_assessment_summary(
+        province_id, municipality_id, base_qs=base_qs)
+    label = None
+    if municipality_id:
+        m = Municipality.objects.filter(id=municipality_id).only('name').first()
+        label = m.name if m else None
+    elif province_id:
+        p = Province.objects.filter(id=province_id).only('name').first()
+        label = p.name if p else None
+    return {
+        'total': summary['total_assessments'],
+        'pending': summary['pending_assessments'],
+        'approved': summary['approved_assessments'],
+        'rejected': summary['rejected_assessments'],
+        'label': label,
+    }
+
+
+@login_required
+@curator_required
+def curator_dashboard_map(request):
+    """AJAX: coverage map scoped to all assessments (curator scope)."""
+    province_id, municipality_id = _coverage_map_ids(request)
+    resp = JsonResponse(_coverage_map_payload(
+        Assessment.objects.all(), province_id, municipality_id))
+    resp['Cache-Control'] = 'no-store'
+    return resp
+
+
+@login_required
+@curator_required
+def curator_dashboard_stats(request):
+    """AJAX: assessment status summary for the curator coverage map."""
+    province_id, municipality_id = _coverage_map_ids(request)
+    return JsonResponse(_dashboard_stats_payload(
+        Assessment.objects.all(), province_id, municipality_id))
+
+
+@login_required
+@contributor_required
+def contributor_dashboard_map(request):
+    """AJAX: province coverage map scoped to the contributor's own assessments."""
+    base_qs = Assessment.objects.filter(uploaded_by=request.user)
+    resp = JsonResponse({'provinces': _province_coverage(base_qs)})
+    resp['Cache-Control'] = 'no-store'
+    return resp
+
+
+@login_required
+@contributor_required
+def contributor_dashboard_stats(request):
+    """AJAX: assessment status summary for a contributor's own coverage map."""
+    province_id = request.GET.get('province_id') or None
+    base_qs = Assessment.objects.filter(uploaded_by=request.user)
+    return JsonResponse(_dashboard_stats_payload(base_qs, province_id))
+
+
+@login_required
+@admin_required
+def admin_dashboard_stats(request):
+    """AJAX: dashboard assessment stats scoped to an optional province/municipality."""
+    from django.template.loader import render_to_string
+
+    province_id = request.GET.get('province_id') or None
+    municipality_id = request.GET.get('municipality_id') or None
+    summary = _dashboard_assessment_summary(province_id, municipality_id)
+
+    label = None
+    if municipality_id:
+        m = Municipality.objects.filter(id=municipality_id).first()
+        label = m.name if m else None
+    elif province_id:
+        p = Province.objects.filter(id=province_id).first()
+        label = p.name if p else None
+
+    pending_html = render_to_string(
+        'admin/dashboard_recent.html',
+        {'items': summary['recent_pending'], 'mode': 'pending'},
+        request=request,
+    )
+    approved_html = render_to_string(
+        'admin/dashboard_recent.html',
+        {'items': summary['recent_approved'], 'mode': 'approved'},
+        request=request,
+    )
+
+    return JsonResponse({
+        'total': summary['total_assessments'],
+        'pending': summary['pending_assessments'],
+        'approved': summary['approved_assessments'],
+        'rejected': summary['rejected_assessments'],
+        'recent_uploads': summary['recent_uploads'],
+        'recent_approvals': summary['recent_approvals'],
+        'pending_html': pending_html,
+        'approved_html': approved_html,
+        'label': label,
+    })
 
 @login_required
 @admin_required
@@ -673,6 +1028,8 @@ def curator_dashboard(request):
     # Assessment stats
     pending_assessments = Assessment.objects.filter(status='submitted').count()
     total_assessments = Assessment.objects.count()
+    approved_assessments = Assessment.objects.filter(status='approved').count()
+    rejected_assessments = Assessment.objects.filter(status='rejected').count()
 
     context = {
         'total_contributors': total_contributors,
@@ -681,6 +1038,11 @@ def curator_dashboard(request):
         'rejected_count': rejected_count,
         'pending_assessments': pending_assessments,
         'total_assessments': total_assessments,
+        'cov_total': total_assessments,
+        'cov_pending': pending_assessments,
+        'cov_approved': approved_assessments,
+        'cov_rejected': rejected_assessments,
+        'filter_provinces': Province.objects.order_by('name').only('id', 'name'),
     }
     return render(request, 'curator/dashboard.html', context)
 
@@ -2193,8 +2555,15 @@ def get_barangays(request):
     municipality_id = request.GET.get('municipality_id')
     if not municipality_id:
         return JsonResponse({'barangays': []})
-    barangays = Barangay.objects.filter(municipality_id=municipality_id).values('id', 'name')
-    return JsonResponse({'barangays': list(barangays)})
+    qs = Barangay.objects.filter(municipality_id=municipality_id)
+    if request.GET.get('with_boundary'):
+        barangays = [
+            {'id': b.id, 'name': b.name, 'boundary': b.boundary_simple}
+            for b in qs.defer('boundary')
+        ]
+    else:
+        barangays = list(qs.values('id', 'name'))
+    return JsonResponse({'barangays': barangays})
 
 
 @login_required
@@ -2353,6 +2722,7 @@ def contributor_assessment_detail(request, assessment_id):
         'transects': transects,
         'parsed_species': parsed_species,
         'has_species_records': has_species_records,
+        **_assessment_boundary_context(assessment),
     })
 
 
@@ -2783,6 +3153,7 @@ def edit_assessment(request, assessment_id):
         'sel_province_id': municipality.province_id,
         'sel_municipality_id': municipality_id,
         'sel_barangay_id': barangay_id,
+        'barangay_boundary': _location_boundary_json(assessment.barangay),
     })
 
 
@@ -3203,16 +3574,25 @@ def admin_assessments(request):
     """Admin: List all assessments with filters, sorting, and search."""
     context = _admin_assessments_filter_context(request)
 
-    municipalities = Municipality.objects.order_by('name')
-    provinces = Province.objects.order_by('name')
+    # Only id/name are used in the template - defer the heavy GeoJSON columns
+    # and prefetch municipalities to avoid an N+1 (one query per province).
+    municipalities = Municipality.objects.defer('boundary', 'boundary_simple').order_by('name')
+    provinces = (
+        Province.objects.defer('boundary', 'boundary_simple')
+        .prefetch_related(Prefetch(
+            'municipalities',
+            queryset=Municipality.objects.only('id', 'name', 'province_id').order_by('name'),
+        ))
+        .order_by('name')
+    )
     if context['province_filter']:
         municipalities = municipalities.filter(province__id=context['province_filter'])
 
     context.update({
         'municipalities': municipalities,
         'provinces': provinces,
-        'selected_province': Province.objects.filter(id=context['province_filter']).first() if context['province_filter'] else None,
-        'selected_municipality': Municipality.objects.filter(id=context['municipality_filter']).first() if context['municipality_filter'] else None,
+        'selected_province': Province.objects.defer('boundary', 'boundary_simple').filter(id=context['province_filter']).first() if context['province_filter'] else None,
+        'selected_municipality': Municipality.objects.defer('boundary', 'boundary_simple').filter(id=context['municipality_filter']).first() if context['municipality_filter'] else None,
     })
     return render(request, 'admin/assessments/index.html', context)
 
@@ -3300,6 +3680,7 @@ def admin_assessment_detail(request, assessment_id):
         'transects': transects,
         'parsed_species': parsed_species,
         'has_species_records': has_species_records,
+        **_assessment_boundary_context(assessment),
     })
 
 
@@ -3354,6 +3735,7 @@ def admin_confirm_approval(request, assessment_id):
         'within_warnings': within_warnings,
         'new_species': unique_new,
         'has_warnings': has_warnings,
+        **_assessment_boundary_context(assessment),
     })
 
 
@@ -3473,7 +3855,7 @@ def admin_manage_transect_coords(request):
 @admin_required
 def admin_barangay_transect_coords(request, barangay_id):
     """Admin: View and manage transect coordinates for a specific barangay."""
-    barangay = get_object_or_404(Barangay, id=barangay_id)
+    barangay = get_object_or_404(Barangay.objects.defer('boundary'), id=barangay_id)
     transect_coords = BarangayTransect.objects.filter(barangay=barangay).annotate(
         used_in_assessment=Exists(
             Transect.objects.filter(
@@ -3616,6 +3998,7 @@ def admin_barangay_transect_coords(request, barangay_id):
     return render(request, 'admin/transect_coords/barangay.html', {
         'barangay': barangay,
         'transect_coords': transect_coords,
+        'barangay_boundary': _location_boundary_json(barangay),
     })
 
 
@@ -3643,6 +4026,7 @@ def _apply_location_geometry(request, obj):
         obj.latitude = None
         obj.longitude = None
         obj.boundary = None
+        obj.boundary_simple = None
 
     if geometry_file:
         try:
@@ -3650,6 +4034,7 @@ def _apply_location_geometry(request, obj):
         except ValueError as exc:
             return f'Invalid GeoJSON file: {exc}'
         obj.boundary = boundary
+        apply_boundary_simple(obj)
         obj.latitude = lat
         obj.longitude = lng
         return None
@@ -3661,6 +4046,7 @@ def _apply_location_geometry(request, obj):
             return f'Invalid boundary: {exc}'
         lat, lng = centroid_of(geom)
         obj.boundary = geom
+        apply_boundary_simple(obj)
         obj.latitude = lat
         obj.longitude = lng
         return None
@@ -3689,16 +4075,16 @@ def _apply_location_geometry(request, obj):
 def admin_manage_municipalities(request, province_id):
     """Admin: List municipalities for a province."""
     province = get_object_or_404(Province, id=province_id)
-    municipalities = province.municipalities.annotate(
+    municipalities = province.municipalities.defer('boundary').annotate(
         barangay_count=Count('barangays', distinct=True),
         approved_assessment_count=Count('barangays__assessments', filter=Q(barangays__assessments__status='approved'), distinct=True),
+        submitted_assessment_count=Count('barangays__assessments', filter=Q(barangays__assessments__status='submitted'), distinct=True),
+        rejected_assessment_count=Count('barangays__assessments', filter=Q(barangays__assessments__status='rejected'), distinct=True),
         total_assessment_count=Count('barangays__assessments', distinct=True),
     ).order_by('name')
-    provinces = Province.objects.order_by('name')
     return render(request, 'admin/locations/municipalities.html', {
         'province': province,
         'municipalities': municipalities,
-        'provinces': provinces,
     })
 
 
@@ -3794,14 +4180,47 @@ def admin_bulk_delete_provinces(request):
 @admin_required
 def admin_manage_locations(request):
     """Admin: List all provinces with municipality/barangay counts."""
-    provinces = Province.objects.annotate(
-        municipality_count=Count('municipalities', distinct=True),
-        barangay_count=Count('municipalities__barangays', distinct=True),
-        approved_assessment_count=Count('municipalities__barangays__assessments', filter=Q(municipalities__barangays__assessments__status='approved'), distinct=True),
-        total_assessment_count=Count('municipalities__barangays__assessments', distinct=True),
-    ).order_by('name')
+    muni_counts = dict(Municipality.objects.values_list('province_id').annotate(c=Count('id')))
+    bgy_counts = dict(Barangay.objects.values_list('municipality__province_id').annotate(c=Count('id')))
+    status_counts = {}
+    for pid, status, cnt in Assessment.objects.values_list(
+        'municipality__province_id', 'status'
+    ).annotate(c=Count('id')):
+        status_counts.setdefault(pid, {})[status] = cnt
+
+    provinces = list(Province.objects.defer('boundary').order_by('name'))  # boundary_simple used in map data
+    for p in provinces:
+        p.municipality_count = muni_counts.get(p.id, 0)
+        p.barangay_count = bgy_counts.get(p.id, 0)
+        sc = status_counts.get(p.id, {})
+        p.approved_assessment_count = sc.get('approved', 0)
+        p.submitted_assessment_count = sc.get('submitted', 0)
+        p.rejected_assessment_count = sc.get('rejected', 0)
+        p.total_assessment_count = sum(sc.values())
+
+    province_map_data = [
+        {
+            'id': p.id,
+            'name': p.name,
+            'lat': float(p.latitude) if p.latitude is not None else None,
+            'lng': float(p.longitude) if p.longitude is not None else None,
+            'boundary': p.boundary_simple,
+            'municipalities': p.municipality_count,
+            'barangays': p.barangay_count,
+            'approved': p.approved_assessment_count,
+            'submitted': p.submitted_assessment_count,
+            'rejected': p.rejected_assessment_count,
+            'total': p.total_assessment_count,
+            'map_url': reverse('admin_location_map', args=['province', p.id]),
+            'manage_url': reverse('admin_manage_municipalities', args=[p.id]),
+        }
+        for p in provinces
+    ]
+
     return render(request, 'admin/locations/index.html', {
         'provinces': provinces,
+        'province_map_data': province_map_data,
+        'barangay_map_data': _assessed_barangays(Assessment.objects.all()),
     })
 
 
@@ -3944,9 +4363,11 @@ def admin_move_municipality(request, municipality_id):
 def admin_manage_barangays(request, municipality_id):
     """Admin: List and manage barangays for a municipality, with transect coordinate management."""
     municipality = get_object_or_404(Municipality, id=municipality_id)
-    barangays = municipality.barangays.annotate(
+    barangays = municipality.barangays.defer('boundary').annotate(
         coord_count=Count('barangay_transects', distinct=True),
         approved_assessment_count=Count('assessments', filter=Q(assessments__status='approved'), distinct=True),
+        submitted_assessment_count=Count('assessments', filter=Q(assessments__status='submitted'), distinct=True),
+        rejected_assessment_count=Count('assessments', filter=Q(assessments__status='rejected'), distinct=True),
         total_assessment_count=Count('assessments', distinct=True),
     ).order_by('name')
 
@@ -4132,7 +4553,7 @@ def admin_manage_barangays(request, municipality_id):
         'barangay_data': barangay_data,
         'all_transects': all_transects,
         'transect_data_json': transect_data_json,
-        'municipalities': Municipality.objects.select_related('province').exclude(id=municipality.id).order_by('province__name', 'name'),
+        'barangay_boundaries_json': {str(b.id): b.boundary_simple for b in barangays if b.boundary_simple},
     })
 
 
@@ -4152,12 +4573,26 @@ def admin_location_map(request, loc_type, loc_id):
     }.get(loc_type)
     if model is None:
         raise Http404
-    obj = get_object_or_404(model, id=loc_id)
+    obj = get_object_or_404(model.objects.defer('boundary'), id=loc_id)
+    self_boundary = obj.boundary_simple or obj.boundary
 
     def point(o):
         if o.latitude is not None and o.longitude is not None:
             return [float(o.latitude), float(o.longitude)]
         return None
+
+    def tref(t):
+        return {
+            'sLat': float(t.shallow_start_lat) if t.shallow_start_lat else None,
+            'sLng': float(t.shallow_start_lng) if t.shallow_start_lng else None,
+            'eLat': float(t.shallow_end_lat) if t.shallow_end_lat else None,
+            'eLng': float(t.shallow_end_lng) if t.shallow_end_lng else None,
+            'dSLat': float(t.deep_start_lat) if t.deep_start_lat else None,
+            'dSLng': float(t.deep_start_lng) if t.deep_start_lng else None,
+            'dELat': float(t.deep_end_lat) if t.deep_end_lat else None,
+            'dELng': float(t.deep_end_lng) if t.deep_end_lng else None,
+        }
+
 
     def crumb(label, url_name=None, *args):
         return {
@@ -4188,12 +4623,12 @@ def admin_location_map(request, loc_type, loc_id):
         for m in obj.municipalities.annotate(
             barangay_count=Count('barangays', distinct=True),
             approved_assessment_count=Count('barangays__assessments', filter=Q(barangays__assessments__status='approved'), distinct=True),
-        ).order_by('name'):
+        ).defer('boundary').order_by('name'):
             children.append({
                 'id': m.id,
                 'name': m.name,
                 'lat_lng': point(m),
-                'boundary': m.boundary,
+                'boundary': m.boundary_simple or m.boundary,
                 'label': 'Municipality',
                 'barangay_count': m.barangay_count,
                 'approved': m.approved_assessment_count,
@@ -4201,18 +4636,25 @@ def admin_location_map(request, loc_type, loc_id):
                 'view_url': reverse('admin_location_map', args=['municipality', m.id]),
             })
     elif loc_type == 'municipality':
+        btrefs = {}
+        for t in Transect.objects.filter(
+            assessment__status='approved',
+            assessment__barangay__municipality=obj,
+        ).order_by('assessment__barangay_id', 'pk'):
+            btrefs.setdefault(t.assessment.barangay_id, []).append(tref(t))
         for b in obj.barangays.annotate(
             coord_count=Count('barangay_transects', distinct=True),
             approved_assessment_count=Count('assessments', filter=Q(assessments__status='approved'), distinct=True),
-        ).order_by('name'):
+        ).defer('boundary').order_by('name'):
             children.append({
                 'id': b.id,
                 'name': b.name,
                 'lat_lng': point(b),
-                'boundary': b.boundary,
+                'boundary': b.boundary_simple or b.boundary,
                 'label': 'Barangay',
                 'coord_count': b.coord_count,
                 'approved': b.approved_assessment_count,
+                'refs': btrefs.get(b.id, []),
                 'manage_url': reverse('admin_manage_barangays', args=[obj.id]),
                 'view_url': reverse('admin_location_map', args=['barangay', b.id]),
             })
@@ -4221,16 +4663,7 @@ def admin_location_map(request, loc_type, loc_id):
     refs = []
     if loc_type == 'barangay':
         for t in obj.barangay_transects.order_by('pk'):
-            refs.append({
-                'sLat': float(t.shallow_start_lat) if t.shallow_start_lat else None,
-                'sLng': float(t.shallow_start_lng) if t.shallow_start_lng else None,
-                'eLat': float(t.shallow_end_lat) if t.shallow_end_lat else None,
-                'eLng': float(t.shallow_end_lng) if t.shallow_end_lng else None,
-                'dSLat': float(t.deep_start_lat) if t.deep_start_lat else None,
-                'dSLng': float(t.deep_start_lng) if t.deep_start_lng else None,
-                'dELat': float(t.deep_end_lat) if t.deep_end_lat else None,
-                'dELng': float(t.deep_end_lng) if t.deep_end_lng else None,
-            })
+            refs.append(tref(t))
 
     # Fallback center: this location's point, else average of children points
     center = point(obj)
@@ -4240,13 +4673,13 @@ def admin_location_map(request, loc_type, loc_id):
             center = [round(sum(p[0] for p in pts) / len(pts), 6), round(sum(p[1] for p in pts) / len(pts), 6)]
 
     boundary_type = ''
-    if obj.boundary:
-        boundary_type = obj.boundary.get('type', '')
+    if self_boundary:
+        boundary_type = self_boundary.get('type', '')
 
     map_data = {
         'type': loc_type,
         'name': obj.name,
-        'boundary': obj.boundary,
+        'boundary': self_boundary,
         'center': center,
         'children': [
             {
@@ -4258,6 +4691,7 @@ def admin_location_map(request, loc_type, loc_id):
                 'lat': c['lat_lng'][0] if c['lat_lng'] else None,
                 'lng': c['lat_lng'][1] if c['lat_lng'] else None,
                 'boundary': c['boundary'],
+                'refs': c.get('refs', []),
                 'manageUrl': c.get('manage_url', ''),
                 'viewUrl': c.get('view_url', ''),
             }
@@ -4268,20 +4702,29 @@ def admin_location_map(request, loc_type, loc_id):
 
     if loc_type == 'province':
         stats = {
-            'first': f'{len(children)} municipalities',
-            'second': f"{sum(c['barangay_count'] for c in children)} barangays",
+            'first_label': 'Municipalities',
+            'first_count': len(children),
+            'second_label': 'Barangays',
+            'second_count': sum(c['barangay_count'] for c in children),
         }
     elif loc_type == 'municipality':
         stats = {
-            'first': f'{len(children)} barangays',
-            'second': f"{sum(c['coord_count'] for c in children)} reference coordinates",
+            'first_label': 'Barangays',
+            'first_count': len(children),
+            'second_label': 'Reference coordinates',
+            'second_count': sum(c['coord_count'] for c in children),
         }
     else:
         stats = {
-            'first': f"{len(refs)} reference coordinate{'s' if len(refs) != 1 else ''}",
-            'second': '',
+            'first_label': 'Reference coordinates',
+            'first_count': len(refs),
+            'second_label': '',
+            'second_count': 0,
         }
-    stats['approved'] = sum(c['approved'] for c in children)
+    if loc_type == 'barangay':
+        stats['approved'] = obj.assessments.filter(status='approved').count()
+    else:
+        stats['approved'] = sum(c['approved'] for c in children)
     stats['boundary_type'] = boundary_type
     stats['has_center'] = point(obj) is not None
 
@@ -4298,6 +4741,27 @@ def admin_location_map(request, loc_type, loc_id):
         'kind_label': {'province': 'Province', 'municipality': 'Municipality', 'barangay': 'Barangay'}[loc_type],
         'child_label': {'province': 'Municipalities', 'municipality': 'Barangays', 'barangay': 'Reference Coordinates'}[loc_type],
     })
+
+
+@login_required
+@admin_required
+def admin_location_boundary(request, loc_type, loc_id):
+    """Admin: full-resolution boundary GeoJSON for a single location.
+
+    Used by the map page's edit editor, which loads it on demand (the full
+    geometry is far too large to embed in the page).
+    """
+    model = {
+        'province': Province,
+        'municipality': Municipality,
+        'barangay': Barangay,
+    }.get(str(loc_type).lower())
+    if model is None:
+        raise Http404
+    obj = get_object_or_404(model, id=loc_id)
+    response = JsonResponse({'boundary': obj.boundary})
+    response['Cache-Control'] = 'no-store'
+    return response
 
 
 @login_required
@@ -4701,16 +5165,25 @@ def curator_assessments(request):
     """Curator: List all assessments with filters, sorting, and search."""
     context = _curator_assessments_filter_context(request)
 
-    municipalities = Municipality.objects.order_by('name')
-    provinces = Province.objects.order_by('name')
+    # Only id/name are used in the template - defer the heavy GeoJSON columns
+    # and prefetch municipalities to avoid an N+1 (one query per province).
+    municipalities = Municipality.objects.defer('boundary', 'boundary_simple').order_by('name')
+    provinces = (
+        Province.objects.defer('boundary', 'boundary_simple')
+        .prefetch_related(Prefetch(
+            'municipalities',
+            queryset=Municipality.objects.only('id', 'name', 'province_id').order_by('name'),
+        ))
+        .order_by('name')
+    )
     if context['province_filter']:
         municipalities = municipalities.filter(province__id=context['province_filter'])
 
     context.update({
         'municipalities': municipalities,
         'provinces': provinces,
-        'selected_province': Province.objects.filter(id=context['province_filter']).first() if context['province_filter'] else None,
-        'selected_municipality': Municipality.objects.filter(id=context['municipality_filter']).first() if context['municipality_filter'] else None,
+        'selected_province': Province.objects.defer('boundary', 'boundary_simple').filter(id=context['province_filter']).first() if context['province_filter'] else None,
+        'selected_municipality': Municipality.objects.defer('boundary', 'boundary_simple').filter(id=context['municipality_filter']).first() if context['municipality_filter'] else None,
     })
     return render(request, 'curator/assessments.html', context)
 
@@ -4764,6 +5237,7 @@ def curator_assessment_detail(request, assessment_id):
         'transects': transects,
         'parsed_species': parsed_species,
         'has_species_records': has_species_records,
+        **_assessment_boundary_context(assessment),
     })
 
 
@@ -4817,6 +5291,7 @@ def curator_confirm_approval(request, assessment_id):
         'within_warnings': within_warnings,
         'new_species': unique_new,
         'has_warnings': has_warnings,
+        **_assessment_boundary_context(assessment),
     })
 
 
@@ -5033,11 +5508,31 @@ def public_location_options(request):
     """Public API: Return filter options (all provinces, and cascading municipalities/barangays)."""
     province_id = request.GET.get('province_id')
     municipality_id = request.GET.get('municipality_id')
+    light = request.GET.get('light') == '1'
 
     latest = Assessment.objects.filter(status='approved').order_by('-assessment_date', '-approved_at').first()
     latest_province_id = None
     if latest:
         latest_province_id = latest.municipality.province_id
+
+    if light:
+        # Lightweight payload for initial dropdown population and change polling:
+        # names/ids only, no boundaries (keeps first paint small).
+        json_response = JsonResponse({
+            'provinces': [
+                {'id': p['id'], 'name': p['name']}
+                for p in Province.objects.order_by('name').values('id', 'name')
+            ],
+            'municipalities': [
+                {'id': m['id'], 'name': m['name'], 'province_id': m['province_id']}
+                for m in Municipality.objects.order_by('name').values('id', 'name', 'province_id')
+            ],
+            'barangays': [],
+            'province_barangays': [],
+            'latest_province_id': latest_province_id,
+        })
+        json_response['Cache-Control'] = 'no-store'
+        return json_response
 
     response = {
         'provinces': [
@@ -5046,9 +5541,9 @@ def public_location_options(request):
                 'name': p['name'],
                 'latitude': float(p['latitude']) if p['latitude'] is not None else None,
                 'longitude': float(p['longitude']) if p['longitude'] is not None else None,
-                'boundary': p.get('boundary'),
+                'boundary': p.get('boundary_simple'),
             }
-            for p in Province.objects.order_by('name').values('id', 'name', 'latitude', 'longitude', 'boundary')
+            for p in Province.objects.order_by('name').values('id', 'name', 'latitude', 'longitude', 'boundary_simple')
         ],
         'latest_province_id': latest_province_id,
     }
@@ -5061,9 +5556,9 @@ def public_location_options(request):
                 'municipality_id': b['municipality_id'],
                 'latitude': float(b['latitude']) if b['latitude'] is not None else None,
                 'longitude': float(b['longitude']) if b['longitude'] is not None else None,
-                'boundary': b.get('boundary'),
+                'boundary': b.get('boundary_simple'),
             }
-            for b in Barangay.objects.filter(municipality_id=municipality_id).order_by('name').values('id', 'name', 'municipality_id', 'latitude', 'longitude', 'boundary')
+            for b in Barangay.objects.filter(municipality_id=municipality_id).order_by('name').values('id', 'name', 'municipality_id', 'latitude', 'longitude', 'boundary_simple')
         ]
     else:
         response['barangays'] = []
@@ -5076,9 +5571,9 @@ def public_location_options(request):
                 'province_id': m['province_id'],
                 'latitude': float(m['latitude']) if m['latitude'] is not None else None,
                 'longitude': float(m['longitude']) if m['longitude'] is not None else None,
-                'boundary': m.get('boundary'),
+                'boundary': m.get('boundary_simple'),
             }
-            for m in Municipality.objects.filter(province_id=province_id).order_by('name').values('id', 'name', 'province_id', 'latitude', 'longitude', 'boundary')
+            for m in Municipality.objects.filter(province_id=province_id).order_by('name').values('id', 'name', 'province_id', 'latitude', 'longitude', 'boundary_simple')
         ]
         response['province_barangays'] = [
             {
@@ -5087,9 +5582,9 @@ def public_location_options(request):
                 'municipality_id': b['municipality_id'],
                 'latitude': float(b['latitude']) if b['latitude'] is not None else None,
                 'longitude': float(b['longitude']) if b['longitude'] is not None else None,
-                'boundary': b.get('boundary'),
+                'boundary': b.get('boundary_simple'),
             }
-            for b in Barangay.objects.filter(municipality__province_id=province_id).order_by('name').values('id', 'name', 'municipality_id', 'latitude', 'longitude', 'boundary')
+            for b in Barangay.objects.filter(municipality__province_id=province_id).order_by('name').values('id', 'name', 'municipality_id', 'latitude', 'longitude', 'boundary_simple')
         ]
     else:
         response['municipalities'] = [
@@ -5099,9 +5594,9 @@ def public_location_options(request):
                 'province_id': m['province_id'],
                 'latitude': float(m['latitude']) if m['latitude'] is not None else None,
                 'longitude': float(m['longitude']) if m['longitude'] is not None else None,
-                'boundary': m.get('boundary'),
+                'boundary': m.get('boundary_simple'),
             }
-            for m in Municipality.objects.order_by('name').values('id', 'name', 'province_id', 'latitude', 'longitude', 'boundary')
+            for m in Municipality.objects.order_by('name').values('id', 'name', 'province_id', 'latitude', 'longitude', 'boundary_simple')
         ]
         response['province_barangays'] = []
 
@@ -5249,10 +5744,10 @@ def public_dashboard_data(request):
             trend_years[year]['count'] += 1
 
     munis_geo = {
-        mg.id: mg for mg in Municipality.objects.filter(id__in=m_ids)
+        mg.id: mg for mg in Municipality.objects.filter(id__in=m_ids).defer('boundary')
     }
     brgs_geo = {
-        bg.id: bg for bg in Barangay.objects.filter(id__in=b_ids)
+        bg.id: bg for bg in Barangay.objects.filter(id__in=b_ids).defer('boundary')
     }
 
     result_m = []
@@ -5296,7 +5791,7 @@ def public_dashboard_data(request):
                 'name': b_data['name'],
                 'lat': b_lat,
                 'lng': b_lng,
-                'boundary': bgeo.boundary if bgeo else None,
+                'boundary': (bgeo.boundary_simple or bgeo.boundary) if bgeo else None,
                 'lcv': lcv,
                 'lc': lc,
                 'ac': len(b_as),
@@ -5322,7 +5817,7 @@ def public_dashboard_data(request):
             'province_id': m_data.get('province_id'),
             'lat': m_lat,
             'lng': m_lng,
-            'boundary': mgeo.boundary if mgeo else None,
+            'boundary': (mgeo.boundary_simple or mgeo.boundary) if mgeo else None,
             'b': b_list,
         })
 

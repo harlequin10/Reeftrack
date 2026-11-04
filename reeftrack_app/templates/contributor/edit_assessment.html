@@ -827,7 +827,7 @@ function fillBarangays(muniId, selectedId) {
         brgySelect.innerHTML = '<option value="">-- Select Municipality first --</option>';
         return;
     }
-    fetch('/api/barangays/?municipality_id=' + muniId)
+    fetch('/api/barangays/?with_boundary=1&municipality_id=' + muniId)
         .then(function(r) { return r.json(); })
         .then(function(data) {
             brgySelect.innerHTML = '<option value="">-- Select Barangay --</option>';
@@ -836,6 +836,7 @@ function fillBarangays(muniId, selectedId) {
                 opt.value = b.id;
                 opt.textContent = b.name;
                 brgySelect.appendChild(opt);
+                if (b.boundary) brgyBoundaries[String(b.id)] = b.boundary;
             });
             if (selectedId) {
                 for (var i = 0; i < brgySelect.options.length; i++) {
@@ -845,6 +846,7 @@ function fillBarangays(muniId, selectedId) {
                     }
                 }
             }
+            if (window.refreshMap) window.refreshMap();
         });
 }
 
@@ -853,6 +855,9 @@ document.getElementById('province').addEventListener('change', function() {
 });
 document.getElementById('municipality').addEventListener('change', function() {
     fillBarangays(this.value, null);
+});
+document.getElementById('barangay').addEventListener('change', function() {
+    if (window.refreshMap) window.refreshMap();
 });
 
 (function() {
@@ -871,6 +876,7 @@ document.getElementById('municipality').addEventListener('change', function() {
                     }
                 }
             }
+            if (window.refreshMap) window.refreshMap();
         }, 400);
     }
 })();
@@ -1083,6 +1089,14 @@ updateImageRequired();
 // ==================== TRANsECT OVERVIEW MAP ====================
 var map = null;
 var layerGroup = null;
+var brgyBoundaries = {};
+{% if sel_barangay_id %}brgyBoundaries['{{ sel_barangay_id }}'] = {{ barangay_boundary|safe }};{% endif %}
+function currentBrgyBoundary() {
+    var sel = document.getElementById('barangay');
+    var id = sel ? sel.value : '';
+    if (!id) id = '{{ sel_barangay_id }}';
+    return id ? brgyBoundaries[String(id)] : null;
+}
 
 function getTransectData() {
     var blocks = container.querySelectorAll('.transect-block');
@@ -1158,6 +1172,11 @@ window.refreshMap = function() {
     }
     layerGroup.clearLayers();
     var bounds = [];
+    var boundary = currentBrgyBoundary();
+    if (boundary) {
+        var bl = L.geoJSON(boundary, {style: {color: '#b45309', weight: 2.4, opacity: 0.95, fillColor: '#f59e0b', fillOpacity: 0.12}}).addTo(layerGroup);
+        try { var bb = bl.getBounds(); if (bb && bb.isValid()) { bounds.push(bb.getSouthWest(), bb.getNorthEast()); } } catch (e) {}
+    }
     getTransectData().forEach(function(t) {
         if (t.sLat && t.sLng && t.eLat && t.eLng) {
             L.polyline([[t.sLat, t.sLng], [t.eLat, t.eLng]], {color: '#0dcaf0', weight: 4, opacity: 0.9}).addTo(layerGroup);

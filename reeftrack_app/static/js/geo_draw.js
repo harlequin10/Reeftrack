@@ -338,6 +338,15 @@ window.RTGeoDraw = (function () {
     }
 
     function loadInitial() {
+      if (opts.initialUrl && !opts.initial && !opts._initialFetchStarted) {
+        opts._initialFetchStarted = true;
+        fetch(opts.initialUrl, { headers: { 'Accept': 'application/json' } })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (j) { if (j && j.boundary) opts.initial = j.boundary; })
+          .catch(function () { })
+          .then(function () { loadInitial(); });
+        return;
+      }
       var initial = opts.initial;
       if (!initial || !initial.type) {
         editor.map.setView(DEFAULT_CENTER, DEFAULT_ZOOM);

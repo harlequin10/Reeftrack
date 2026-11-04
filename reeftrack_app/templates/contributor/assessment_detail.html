@@ -436,6 +436,20 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
 		maxZoom: 18, maxNativeZoom: 16
 	}).addTo(map);
 
+    var muniBoundary = {{ municipality_boundary|safe }};
+    var brgyBoundary = {{ barangay_boundary|safe }};
+    var muniLayer = null, brgyLayer = null;
+    if (muniBoundary) {
+        muniLayer = L.geoJSON(muniBoundary, {
+            style: { color: '#0f766e', weight: 1.6, opacity: 0.85, fillColor: '#14b8a6', fillOpacity: 0.05, dashArray: '6,5' }
+        }).addTo(map).bindPopup('<b>Municipality boundary</b><br>{{ assessment.municipality.name|escapejs }}');
+    }
+    if (brgyBoundary) {
+        brgyLayer = L.geoJSON(brgyBoundary, {
+            style: { color: '#b45309', weight: 2.4, opacity: 0.95, fillColor: '#f59e0b', fillOpacity: 0.12 }
+        }).addTo(map).bindPopup('<b>Barangay boundary</b><br>{{ assessment.barangay.name|escapejs }}');
+    }
+
     function makeIcon(color, num) {
         return L.divIcon({
             className: '',
@@ -463,8 +477,11 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
         }
     });
 
-    if (bounds.length > 0) {
-        map.fitBounds(bounds, {padding: [40, 40], maxZoom: 15});
+    var fit = L.latLngBounds(bounds);
+    if (brgyLayer) { try { fit.extend(brgyLayer.getBounds()); } catch (e) {} }
+    if (muniLayer) { try { fit.extend(muniLayer.getBounds()); } catch (e) {} }
+    if (fit.isValid()) {
+        map.fitBounds(fit, {padding: [40, 40], maxZoom: 15});
     }
 });
 </script>

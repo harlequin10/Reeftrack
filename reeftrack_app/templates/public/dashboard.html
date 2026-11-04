@@ -414,19 +414,32 @@ function init(){
   document.getElementById('fYearFrom').onchange=function(){load(gf());};
   document.getElementById('fYearTo').onchange=function(){load(gf());};
   _firstLoc=true;
-  loadLocOpts();
+  loadLocOpts(true);
   fetch('{% url "public_dashboard_data" %}').then(function(r){return r.json();}).then(function(d){
     d.m.forEach(function(mx){if(mx.province_id!=null)_provsWithData[String(mx.province_id)]=true;});
   }).catch(function(){});
 }
 
-function loadLocOpts(){
+function loadLocOpts(light){
   var p=new URLSearchParams();
   var pv=document.getElementById('fProv').value;
   var m=document.getElementById('fMuni').value;
-  if(pv!=='all')p.set('province_id',pv);
-  if(m!=='all')p.set('municipality_id',m);
+  if(light){
+    p.set('light','1');
+  }else{
+    if(pv!=='all')p.set('province_id',pv);
+    if(m!=='all')p.set('municipality_id',m);
+  }
   fetch('{% url "public_location_options" %}?'+p).then(function(r){return r.json();}).then(function(d){
+    if(light){
+      _provData=d.provinces||[];
+      if(d.latest_province_id)_latestProv=d.latest_province_id;
+      popProvSel(d.provinces||[],d.latest_province_id);
+      _firstLoc=false;
+      loadLocOpts();
+      load(gf());
+      return;
+    }
     _provData=d.provinces||[];
     cacheGeoMunis(d.municipalities);
     cacheGeoBrgys(d.barangays);
@@ -677,8 +690,16 @@ function highlightLocation(kind,id){
 
 function clickMuni(id){
   selBrgy=null;refreshBrgyLabels();restoreAllMuniPins();
-  var has=false;D.m.forEach(function(mx){if(String(mx.id)===String(id))has=true;});
-  if(has){window.ZM(id);}else{highlightLocation('municipality',id);}
+  var has=false,mv=null;D.m.forEach(function(mx){if(String(mx.id)===String(id)){has=true;mv=mx;}});
+  if(!mv)mv=_geoM[String(id)];
+  var pid=mv?mv.province_id:null;
+  if(has){
+    window.ZM(id);
+    ensureBrgyGeo(id,function(){syncFilters(pid,id,'all');});
+  }else{
+    highlightLocation('municipality',id);
+    syncFilters(pid,id,'all');
+  }
 }
 
 function brgySeaPoints(b){
@@ -741,6 +762,7 @@ function clickBrgy(id){
     refreshBrgyLabels();
     showBDetails(b,m);buildTimeline(b);
     highlightLocation('barangay',b.id);
+    syncFilters(m.province_id,m.id,b.id);
     focusBrgy(b);
     if(window.innerWidth<=1024&&window.openSheet)window.openSheet();
   }else{
@@ -874,8 +896,44 @@ function popMuniSel(ms){
 function popBrgySel(bs){
   var s=document.getElementById('fBrgy'),c=s.value,h='<option value="all">All</option>';
   if(!bs)bs=[];
-  bs.forEach(function(b){h+='<option value="'+b.id+'"'+(String(c)===String(b.id)?' selected':'')+'>'+b.name+'</option>';});
+  bs.forEach(function(b){h+='<option value="'+b.id+'">'+b.name+'</option>';});
   s.innerHTML=h;
+}
+function syncFilters(provId,muniId,brgyId){
+  var pe=document.getElementById('fProv');
+  if(pe&&provId!=null&&provId!==''){
+    var ok=false;Array.prototype.forEach.call(pe.options,function(o){if(String(o.value)===String(provId))ok=true;});
+    if(ok)pe.value=String(provId);
+  }
+  var me=document.getElementById('fMuni');
+  if(me){
+    var mh='<option value="all">All</option>',seenm={};
+    Object.keys(_geoM).forEach(function(k){
+      var mx=_geoM[k];
+      if(provId!=null&&provId!==''&&String(mx.province_id)!==String(provId))return;
+      if(seenm[mx.id])return;seenm[mx.id]=1;
+      mh+='<option value="'+mx.id+'">'+mx.name+'</option>';
+    });
+    me.innerHTML=mh;
+    me.value=(muniId!=null&&muniId!=='')?String(muniId):'all';
+  }
+  var be=document.getElementById('fBrgy');
+  if(be){
+    var bh='<option value="all">All</option>',seenb={};
+    Object.keys(_geoB).forEach(function(k){
+      var bx=_geoB[k];
+      if(muniId!=null&&muniId!==''&&String(bx.municipality_id)!==String(muniId))return;
+      if(seenb[bx.id])return;seenb[bx.id]=1;
+      bh+='<option value="'+bx.id+'">'+bx.name+'</option>';
+    });
+    if(brgyId!=null&&brgyId!==''&&!seenb[brgyId]){
+      var nm='';
+      D.m.forEach(function(mx){mx.b.forEach(function(bx){if(String(bx.id)===String(brgyId))nm=bx.name;});});
+      if(nm)bh+='<option value="'+brgyId+'">'+nm+'</option>';
+    }
+    be.innerHTML=bh;
+    be.value=(brgyId!=null&&brgyId!=='')?String(brgyId):'all';
+  }
 }
 
 function hideAllMuniPins(){
@@ -961,7 +1019,7 @@ window.ZM=function(mid){
       var c=HC[b.lc]||'#6b7280';
       var ic=L.divIcon({className:'',html:'<div class="rt-dash-bm" style="border-color:'+c+'"><i class="fas fa-water"></i></div>',iconSize:[26,26],iconAnchor:[13,13]});
       var mk=L.marker([b.lat,b.lng],{icon:ic});
-      mk.on('click',function(){selBrgy=b;showBDetails(b,m);buildTimeline(b);highlightLocation('barangay',b.id);focusBrgy(b);if(window.innerWidth<=1024&&window.openSheet)window.openSheet();});
+      mk.on('click',function(){selBrgy=b;showBDetails(b,m);buildTimeline(b);highlightLocation('barangay',b.id);syncFilters(m.province_id,m.id,b.id);focusBrgy(b);if(window.innerWidth<=1024&&window.openSheet)window.openSheet();});
       bLayer.addLayer(mk);
     });
     updChartM(m);
@@ -1208,6 +1266,8 @@ function drawLine(t,a,bn){
 function exitMuniView(){
   if(!selMuni)return;
   selMuni=null;selBrgy=null;
+  document.getElementById('fMuni').value='all';
+  document.getElementById('fBrgy').value='all';
   if(hlLayer)hlLayer.clearLayers();
   if(lblLayer)lblLayer.clearLayers();
   if(tLayer)tLayer.clearLayers();
@@ -1226,6 +1286,7 @@ function exitMuniView(){
 
 function backToMuni(){
   selBrgy=null;
+  document.getElementById('fBrgy').value='all';
   document.getElementById('timelineCard').style.display='none';
   tLayer.clearLayers();
   bLayer.clearLayers();
@@ -1240,7 +1301,7 @@ function backToMuni(){
       var c=HC[b.lc]||'#6b7280';
       var ic=L.divIcon({className:'',html:'<div class="rt-dash-bm" style="border-color:'+c+'"><i class="fas fa-water"></i></div>',iconSize:[26,26],iconAnchor:[13,13]});
       var mk=L.marker([b.lat,b.lng],{icon:ic});
-      mk.on('click',function(){selBrgy=b;showBDetails(b,selMuni);buildTimeline(b);highlightLocation('barangay',b.id);if(window.innerWidth<=1024&&window.openSheet)window.openSheet();});
+      mk.on('click',function(){selBrgy=b;showBDetails(b,selMuni);buildTimeline(b);highlightLocation('barangay',b.id);syncFilters(selMuni.province_id,selMuni.id,b.id);if(window.innerWidth<=1024&&window.openSheet)window.openSheet();});
       bLayer.addLayer(mk);
     });
     document.getElementById('backToMuniBtn').style.display='';
@@ -1302,7 +1363,7 @@ function locStampOf(d){
 }
 function refreshIfChanged(){
   if(document.hidden)return;
-  fetch('{% url "public_location_options" %}').then(function(r){return r.json();}).then(function(d){
+  fetch('{% url "public_location_options" %}?light=1').then(function(r){return r.json();}).then(function(d){
     var s=locStampOf(d);
     if(_locStamp!=='' && s!==_locStamp){
       _locStamp=s;
@@ -1410,6 +1471,7 @@ window.ZB=function(mid,bid){
     var b=null;m.b.forEach(function(x){if(x.id===bid)b=x;});
     if(!b)return;
     selBrgy=b;showBDetails(b,m);
+    syncFilters(m.province_id,m.id,b.id);
     focusBrgy(b);
     showBLines(b);buildTimeline(b);
   },400);

@@ -40,24 +40,19 @@
             </h4>
             <div class="d-flex gap-2">
                 {% if loc_type == 'province' %}
-                <a href="{% url 'admin_manage_municipalities' obj.id %}" class="btn btn-sm btn-outline-primary"><i class="fas fa-map-pin"></i> Manage Municipalities</a>
+                <a href="{% url 'admin_manage_municipalities' obj.id %}" class="btn btn-sm btn-outline-primary"><i class="fas fa-map-pin"></i> View Municipalities</a>
                 {% elif loc_type == 'municipality' %}
-                <a href="{% url 'admin_manage_barangays' obj.id %}" class="btn btn-sm btn-outline-primary"><i class="fas fa-map-pin"></i> Manage Barangays</a>
-                {% else %}
-                <a href="{% url 'admin_manage_barangays' obj.municipality_id %}" class="btn btn-sm btn-outline-primary"><i class="fas fa-map-pin"></i> Manage Barangays</a>
+                <a href="{% url 'admin_manage_barangays' obj.id %}" class="btn btn-sm btn-outline-primary"><i class="fas fa-map-pin"></i> View Barangays</a>
                 {% endif %}
-                <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#editLocationModal">
-                    <i class="fas fa-edit"></i> Edit {{ kind_label }}
-                </button>
             </div>
         </div>
     </div>
 </div>
 
-{% if not stats.has_center and not obj.boundary and not children %}
+{% if not stats.has_center and not stats.boundary_type and not children %}
 <div class="alert alert-warning d-flex align-items-center" role="alert">
     <i class="fas fa-exclamation-triangle me-2"></i>
-    <div>No boundary or coordinates are set for this {{ kind_label }} yet. Use the <strong>Edit</strong> button above to draw or type them.</div>
+    <div>No boundary or coordinates are set for this {{ kind_label }} yet.</div>
 </div>
 {% endif %}
 
@@ -83,15 +78,16 @@
                     <span class="text-muted small">Not set</span>
                     {% endif %}
                 </li>
-                {% if stats.first %}
+                {% if stats.first_label %}
                 <li class="list-group-item d-flex justify-content-between align-items-center">
-                    <span><i class="fas fa-list-ul text-muted me-1"></i>{{ stats.first|capfirst }}</span>
-                    <span class="badge bg-light text-dark border">{{ children|length }}</span>
+                    <span><i class="fas fa-list-ul text-muted me-1"></i>{{ stats.first_label }}</span>
+                    <span class="badge bg-light text-dark border">{{ stats.first_count }}</span>
                 </li>
                 {% endif %}
-                {% if stats.second %}
+                {% if stats.second_label %}
                 <li class="list-group-item d-flex justify-content-between align-items-center">
-                    <span><i class="fas fa-route text-muted me-1"></i>{{ stats.second|capfirst }}</span>
+                    <span><i class="fas fa-route text-muted me-1"></i>{{ stats.second_label }}</span>
+                    <span class="badge bg-light text-dark border">{{ stats.second_count }}</span>
                 </li>
                 {% endif %}
                 <li class="list-group-item d-flex justify-content-between align-items-center">
@@ -162,58 +158,6 @@
     </div>
 </div>
 
-<!-- Edit Location Modal -->
-<div class="modal fade" id="editLocationModal" tabindex="-1">
-    <div class="modal-dialog">
-        <div class="modal-content">
-            <form method="POST" enctype="multipart/form-data"
-                  action="{% if loc_type == 'province' %}{% url 'admin_edit_province' obj.id %}{% elif loc_type == 'municipality' %}{% url 'admin_edit_municipality' obj.id %}{% else %}{% url 'admin_edit_barangay' obj.id %}{% endif %}">
-                {% csrf_token %}
-                <div class="modal-header">
-                    <h5 class="modal-title">Edit {{ kind_label }}</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body">
-                    <label class="form-label fw-bold">Name</label>
-                    <input type="text" class="form-control" name="name" value="{{ obj.name }}" required>
-                    <hr>
-                    {% if obj.boundary %}<script type="application/json" id="gbnd_bmap_locmap">{{ obj.boundary|tojson }}</script>{% endif %}
-                    <label class="form-label fw-bold"><i class="fas fa-draw-polygon"></i> Draw Boundary (optional)</label>
-                    <div class="rt-geo-editor"
-                         data-map="bmap_locmap"
-                         data-name="{{ kind_label }}">
-                        <div class="d-flex gap-2 mb-2 flex-wrap">
-                            <button type="button" class="btn btn-sm btn-outline-primary" id="bdraw_locmap"><i class="fas fa-pen"></i> Draw / Add Point</button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" id="bund_locmap">Undo</button>
-                            <button type="button" class="btn btn-sm btn-outline-danger" id="bclear_locmap">Clear</button>
-                        </div>
-                        <button type="button" class="btn btn-sm btn-outline-dark rt-manual-btn mb-2" id="bmanual_locmap"><i class="fas fa-keyboard"></i> Type Coordinates</button>
-                        <div class="rt-manual-wrap d-none mb-2" id="bmanualwrap_locmap">
-                            <textarea class="form-control form-control-sm rt-manual-area" id="barea_locmap" rows="4" placeholder="One point per line: latitude, longitude&#10;6.9214, 125.0810&#10;6.9300, 125.0900&#10;&#10;(Alternatively, paste a GeoJSON Polygon/MultiPolygon)"></textarea>
-                            <div class="d-flex gap-2 mt-2">
-                                <button type="button" class="btn btn-sm btn-primary rt-manual-apply" id="bapply_locmap">Apply to Map</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary rt-manual-cancel" id="bcancel_locmap">Cancel</button>
-                            </div>
-                            <p class="form-text text-danger mb-0 rt-manual-err" id="berr_locmap" style="display:none"></p>
-                        </div>
-                        <div id="bmap_locmap" class="rt-geo-map rounded border mb-2" style="height:240px"></div>
-                        <p class="form-text" id="bstatus_locmap"></p>
-                        <input type="hidden" name="boundary_json" id="bjs_locmap">
-                        <input type="hidden" name="boundary_clear" id="bclr_locmap" value="">
-                    </div>
-                    <label class="form-label fw-bold mt-2">Boundary File (optional)</label>
-                    <input type="file" class="form-control" name="geometry_file" accept=".geojson,.json,application/geo+json,application/json">
-                    <div class="form-text">Draw the boundary on the map above, or upload a GeoJSON file (Polygon / MultiPolygon / Point).</div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Save Changes</button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
 <script type="application/json" id="locMapData">{{ map_data|tojson }}</script>
 <script src="/static/vendor/leaflet/leaflet.js"></script>
 <script>
@@ -253,6 +197,114 @@
         else fit.extend(latlng);
     }
 
+    // --- Geo helpers: place barangay pin inside boundary near the sea (same as explore) ---
+    function flattenCoords(arr, out) {
+        if (!arr) return out;
+        if (typeof arr[0] === 'number' && typeof arr[1] === 'number') { out.push(arr); return out; }
+        arr.forEach(function (x) { flattenCoords(x, out); });
+        return out;
+    }
+    function geomCenter(geom) {
+        try {
+            var pts = flattenCoords(geom.coordinates, []);
+            if (!pts.length) return null;
+            var sx = 0, sy = 0;
+            pts.forEach(function (p) { sx += p[0]; sy += p[1]; });
+            return [sy / pts.length, sx / pts.length];
+        } catch (e) { return null; }
+    }
+    function pointInRing(x, y, ring) {
+        var inside = false;
+        for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+            var xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+            if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) inside = !inside;
+        }
+        return inside;
+    }
+    function pointInPolygon(x, y, rings) {
+        if (!rings || !rings.length || !pointInRing(x, y, rings[0])) return false;
+        for (var h = 1; h < rings.length; h++) { if (pointInRing(x, y, rings[h])) return false; }
+        return true;
+    }
+    function pointInGeom(x, y, geom) {
+        try {
+            if (!geom || !geom.coordinates) return false;
+            if (geom.type === 'Polygon') return pointInPolygon(x, y, geom.coordinates);
+            if (geom.type === 'MultiPolygon') return geom.coordinates.some(function (rings) { return pointInPolygon(x, y, rings); });
+            return false;
+        } catch (e) { return false; }
+    }
+    function pointOnSurface(geom) {
+        try {
+            if (!geom || !geom.coordinates) return null;
+            if (geom.type === 'Point') return [geom.coordinates[1], geom.coordinates[0]];
+            var polys = geom.type === 'Polygon' ? [geom.coordinates] : (geom.type === 'MultiPolygon' ? geom.coordinates : null);
+            if (!polys) return geomCenter(geom);
+            var best = null, bestD = Infinity;
+            polys.forEach(function (rings) {
+                var pts = flattenCoords(rings[0], []);
+                if (!pts.length) return;
+                var minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
+                pts.forEach(function (p) { if (p[0] < minx) minx = p[0]; if (p[0] > maxx) maxx = p[0]; if (p[1] < miny) miny = p[1]; if (p[1] > maxy) maxy = p[1]; });
+                var cx = (minx + maxx) / 2, cy = (miny + maxy) / 2, N = 20;
+                for (var i = 0; i <= N; i++) {
+                    for (var j = 0; j <= N; j++) {
+                        var x = minx + (maxx - minx) * i / N, y = miny + (maxy - miny) * j / N;
+                        if (pointInPolygon(x, y, rings)) {
+                            var d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+                            if (d < bestD) { bestD = d; best = [y, x]; }
+                        }
+                    }
+                }
+            });
+            return best || geomCenter(geom);
+        } catch (e) { return geomCenter(geom); }
+    }
+    function brgySeaEdgePoint(bnd, seaPts) {
+        if (!bnd || !seaPts || !seaPts.length) return null;
+        var rings = [];
+        if (bnd.type === 'Polygon') rings = [bnd.coordinates[0]];
+        else if (bnd.type === 'MultiPolygon') rings = bnd.coordinates.map(function (p) { return p[0]; });
+        else return null;
+        var bestV = null, bestD = Infinity;
+        rings.forEach(function (ring) {
+            ring.forEach(function (v) {
+                seaPts.forEach(function (s) {
+                    var dx = v[0] - s[1], dy = v[1] - s[0], d = dx * dx + dy * dy;
+                    if (d < bestD) { bestD = d; bestV = v; }
+                });
+            });
+        });
+        var inside = pointOnSurface(bnd);
+        if (!inside) return null;
+        var cx = inside[1], cy = inside[0];
+        if (!bestV) return [cy, cx];
+        var dx = bestV[0] - cx, dy = bestV[1] - cy;
+        for (var f = 0.3; f >= 0.05; f -= 0.1) {
+            var px = cx + dx * f, py = cy + dy * f;
+            if (pointInGeom(px, py, bnd)) return [py, px];
+        }
+        return [cy, cx];
+    }
+    function seaPtsOf(refs) {
+        var pts = [];
+        (refs || []).forEach(function (r) {
+            [[r.sLat, r.sLng], [r.eLat, r.eLng], [r.dSLat, r.dSLng], [r.dELat, r.dELng]].forEach(function (p) {
+                if (p[0] !== null && p[0] !== undefined && p[1] !== null && p[1] !== undefined) pts.push(p);
+            });
+        });
+        return pts;
+    }
+    function pinPos(lat, lng, boundary, refs) {
+        var sea = seaPtsOf(refs);
+        if (boundary && sea.length) {
+            var p = brgySeaEdgePoint(boundary, sea);
+            if (p) return p;
+        }
+        if (lat !== null && lat !== undefined && lng !== null && lng !== undefined) return [lat, lng];
+        return null;
+    }
+
     // 1) The location's own boundary
     if (data.boundary) {
         var selfLayer = L.geoJSON(data.boundary, { style: selfStyle });
@@ -262,11 +314,14 @@
 
     // 2) Self reference marker (centroid / stored coordinates)
     if (data.center) {
-        L.circleMarker([data.center[0], data.center[1]], {
+        var selfPos = data.type === 'barangay'
+            ? (pinPos(data.center[0], data.center[1], data.boundary, data.refs) || [data.center[0], data.center[1]])
+            : [data.center[0], data.center[1]];
+        L.circleMarker(selfPos, {
             radius: 9, color: '#0d6efd', weight: 2,
             fillColor: '#ffc107', fillOpacity: 1
         }).addTo(map).bindTooltip('<strong>' + data.name + '</strong>', { direction: 'top', offset: [0, -8] });
-        extendPoint([data.center[0], data.center[1]]);
+        extendPoint(selfPos);
     }
 
     // 3) Children markers + boundaries
@@ -275,8 +330,9 @@
         if (c.boundary) {
             L.geoJSON(c.boundary, { style: childStyle[data.type] || childStyle.municipality }).addTo(map);
         }
-        if (c.lat !== null && c.lat !== undefined && c.lng !== null && c.lng !== undefined) {
-            var mk = L.circleMarker([c.lat, c.lng], {
+        var pos = pinPos(c.lat, c.lng, c.boundary, c.refs);
+        if (pos) {
+            var mk = L.circleMarker(pos, {
                 radius: 7, color: '#fff', weight: 1.5,
                 fillColor: color, fillOpacity: 0.95
             });
@@ -285,7 +341,7 @@
             if (c.manageUrl) lines.push('<a href="' + c.manageUrl + '" class="btn btn-sm btn-outline-secondary w-100"><i class="fas fa-cog"></i> Manage</a>');
             mk.bindPopup('<strong>' + c.name + '</strong><br><span class="text-muted small">' + c.label + ' &middot; ' + (c.countLabel || '') + '</span>' + (lines.length ? '<hr class="my-1">' + lines.join('') : ''));
             mk.addTo(map);
-            extendPoint([c.lat, c.lng]);
+            extendPoint(pos);
         }
     });
 
@@ -315,37 +371,6 @@
     } else {
         map.setView([12.0, 122.0], 6);
     }
-})();
-</script>
-<script src="/static/js/geo_draw.js"></script>
-<script>
-(function() {
-    var ed = document.querySelector('#editLocationModal .rt-geo-editor');
-    if (!ed || typeof RTGeoDraw === 'undefined') return;
-    var mapId = ed.getAttribute('data-map');
-    var initial = null;
-    var sc = document.getElementById('gbnd_' + mapId);
-    if (sc) {
-        try { initial = JSON.parse(sc.textContent); } catch (e) { initial = null; }
-    }
-    var suffix = mapId.replace('bmap_', '');
-    RTGeoDraw.init({
-        mapEl: mapId,
-        drawBtn: 'bdraw_' + suffix,
-        undoBtn: 'bund_' + suffix,
-        clearBtn: 'bclear_' + suffix,
-        input: 'bjs_' + suffix,
-        clearFlag: 'bclr_' + suffix,
-        status: 'bstatus_' + suffix,
-        manualBtn: 'bmanual_' + suffix,
-        manualWrap: 'bmanualwrap_' + suffix,
-        manualArea: 'barea_' + suffix,
-        manualApply: 'bapply_' + suffix,
-        manualCancel: 'bcancel_' + suffix,
-        manualErr: 'berr_' + suffix,
-        name: ed.getAttribute('data-name') || 'Location',
-        initial: initial
-    });
 })();
 </script>
 {% endblock %}

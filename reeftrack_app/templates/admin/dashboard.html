@@ -2,6 +2,10 @@
 
 {% block title %}Admin Dashboard - ReefTrack{% endblock %}
 
+{% block extra_head %}
+<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css" />
+{% endblock %}
+
 {% block content %}
 <style>
     .dash-page{padding:0 0 2rem;}
@@ -29,14 +33,6 @@
     .dash-stat-sub .dash-up{color:var(--rt-success-dark);font-weight:600;}
     .dash-stat-sub .dash-warn{color:var(--rt-coral-dark);font-weight:600;}
 
-    .dash-action-card{background:var(--rt-white);border:1px solid var(--rt-border);border-radius:12px;padding:1.2rem;text-align:center;text-decoration:none;color:inherit;transition:all .2s;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;}
-    .dash-action-card:hover{border-color:var(--rt-teal);box-shadow:var(--rt-shadow);transform:translateY(-2px);text-decoration:none;color:inherit;}
-    .dash-action-icon{width:40px;height:40px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:1rem;margin-bottom:.6rem;}
-    .dash-action-card h6{font-size:.82rem;font-weight:600;margin:0 0 .2rem;color:var(--rt-ink);}
-    .dash-action-card p{font-size:.7rem;color:var(--rt-ink-soft);margin:0;line-height:1.3;}
-
-    .dash-table-card{background:var(--rt-white);border:1px solid var(--rt-border);border-radius:12px;overflow:hidden;}
-    .dash-table-card .card-body{padding:0;}
     .dash-table{margin:0;}
     .dash-table thead th{background:var(--rt-sand-light);font-size:.7rem;text-transform:uppercase;letter-spacing:.8px;color:var(--rt-ink-soft);font-weight:600;padding:.7rem 1rem;border-bottom:1px solid var(--rt-border);}
     .dash-table tbody td{padding:.7rem 1rem;font-size:.82rem;vertical-align:middle;border-bottom:1px solid rgba(0,0,0,.04);}
@@ -59,6 +55,60 @@
     .dash-activity-text strong{font-weight:600;}
     .dash-activity-time{font-size:.7rem;color:var(--rt-ink-soft);white-space:nowrap;}
 
+    .dash-panel{background:var(--rt-white);border:1px solid var(--rt-border);border-radius:14px;padding:1.1rem 1.15rem;margin-bottom:1.5rem;}
+    .dash-panel:last-child{margin-bottom:0;}
+    .dash-panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:.6rem;margin-bottom:.85rem;}
+    .dash-panel-head h6{font-size:.95rem;font-weight:700;color:var(--rt-ink);margin:0;}
+    .dash-panel-head h6 i{color:var(--rt-teal);margin-right:.4rem;}
+    .dash-panel-sub{font-size:.72rem;color:var(--rt-ink-soft);display:block;margin-top:.15rem;}
+    .dash-panel-map{padding:.75rem;}
+    .dash-map-wrap{position:relative;}
+    #dashMap{width:100%;height:380px;border-radius:10px;z-index:0;}
+    .dash-map-filters{display:flex;flex-wrap:wrap;gap:.55rem;padding:.1rem .35rem .7rem;}
+    .dash-filter{display:flex;flex-direction:column;gap:.2rem;flex:1;min-width:130px;}
+    .dash-filter label{font-size:.66rem;text-transform:uppercase;letter-spacing:.6px;color:var(--rt-ink-soft);font-weight:600;}
+    .dash-filter select{width:100%;font-size:.78rem;padding:.34rem .5rem;border:1px solid var(--rt-border);border-radius:8px;background:var(--rt-white);color:var(--rt-ink);}
+    .dash-filter select:focus{outline:none;border-color:var(--rt-teal);box-shadow:0 0 0 2px rgba(14,124,134,.12);}
+    .dash-filter select:disabled{background:var(--rt-sand-light);color:var(--rt-ink-soft);cursor:not-allowed;}
+    .dash-map-actions{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;justify-content:flex-end;}
+    .dash-map-toggle{display:inline-flex;align-items:center;gap:.35rem;font-size:.72rem;font-weight:600;color:var(--rt-ink-soft);cursor:pointer;white-space:nowrap;user-select:none;margin:0;}
+    .dash-map-toggle input{width:.85rem;height:.85rem;margin:0;accent-color:var(--rt-coral-dark);cursor:pointer;}
+    .dash-back-btn{font-size:.72rem;font-weight:600;color:var(--rt-teal);background:none;border:none;padding:0;white-space:nowrap;}
+    .dash-back-btn:hover{color:var(--rt-navy);}
+    .dash-map-legend{display:flex;flex-wrap:wrap;gap:1rem;font-size:.72rem;color:var(--rt-ink-soft);padding:.55rem .35rem .1rem;}
+    .dash-map-legend:empty{display:none;}
+    .dash-map-legend span{display:inline-flex;align-items:center;}
+    .dash-map-legend i{width:.7rem;height:.7rem;border-radius:50%;display:inline-block;margin-right:.3rem;}
+    .dash-map-badge{position:absolute;top:.8rem;left:.8rem;z-index:500;background:rgba(255,255,255,.96);border:1px solid var(--rt-border);border-radius:8px;padding:.3rem .65rem;font-size:.75rem;font-weight:600;color:var(--rt-navy);box-shadow:var(--rt-shadow);}
+    .dash-clear-btn{font-size:.72rem;font-weight:600;color:var(--rt-coral-dark);background:none;border:none;padding:0;white-space:nowrap;}
+    .dash-status-bar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--rt-sand-light);margin-bottom:.9rem;}
+    .dash-seg{display:block;height:100%;transition:width .45s ease;}
+    .dash-seg-approved{background:#198754;}
+    .dash-seg-pending{background:#0d6efd;}
+    .dash-seg-rejected{background:#dc3545;}
+    .dash-status-rows{display:flex;flex-direction:column;gap:.1rem;}
+    .dash-status-row{display:flex;align-items:center;gap:.55rem;padding:.45rem .3rem;border-radius:8px;text-decoration:none;color:inherit;transition:background .15s;}
+    .dash-status-row:hover{background:var(--rt-sand-light);text-decoration:none;color:inherit;}
+    .dash-status-row.is-active{background:rgba(14,124,134,.1);box-shadow:inset 0 0 0 1px rgba(14,124,134,.28);}
+    .dash-dot{width:.6rem;height:.6rem;border-radius:50%;flex-shrink:0;}
+    .dash-status-label{font-size:.8rem;font-weight:600;color:var(--rt-ink);flex:1;}
+    .dash-status-count{font-size:.85rem;font-weight:700;color:var(--rt-ink);}
+    .dash-status-pct{font-size:.72rem;color:var(--rt-ink-soft);width:2.6rem;text-align:right;}
+    .dash-status-foot{font-size:.72rem;color:var(--rt-ink-soft);margin-top:.7rem;padding-top:.7rem;border-top:1px solid var(--rt-border);}
+    .dash-mini-list{display:flex;flex-direction:column;}
+    .dash-mini{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:.15rem .7rem;padding:.6rem .3rem;border-bottom:1px solid rgba(0,0,0,.04);text-decoration:none;color:inherit;transition:background .15s;}
+    .dash-mini:last-child{border-bottom:none;}
+    .dash-mini:hover{background:var(--rt-sand-light);text-decoration:none;color:inherit;}
+    .dash-mini > i{width:1.1rem;text-align:center;font-size:.95rem;grid-row:span 2;}
+    .dash-mini-label{font-size:.8rem;font-weight:600;color:var(--rt-ink);}
+    .dash-mini-value{font-size:1.05rem;font-weight:700;color:var(--rt-ink);grid-row:span 2;text-align:right;}
+    .dash-mini-sub{font-size:.68rem;color:var(--rt-ink-soft);}
+    .dash-panel .dash-table{margin:0;}
+    .dash-panel .table-responsive{margin:0;}
+    @media(min-width:992px){
+        #dashMap{height:clamp(420px,calc(100vh - 21rem),620px);}
+    }
+
     @media(max-width:768px){
         .dash-welcome{padding:1.3rem 1.2rem;}
         .dash-welcome h4{font-size:1.1rem;}
@@ -78,257 +128,748 @@
         <div class="dash-welcome-date"><i class="far fa-calendar-alt"></i> {{ "now"|date:"l, F j, Y" }}</div>
     </div>
 
-    <!-- Primary Stats -->
+    <!-- KPI row: the assessment story at a glance -->
     <div class="dash-section">
         <div class="dash-section-head">
-            <p class="dash-section-title"><i class="fas fa-chart-pie"></i> System Overview</p>
+            <p class="dash-section-title"><i class="fas fa-clipboard-list"></i> Assessments Overview</p>
+            <a href="{% url 'admin_assessments' %}" class="dash-section-link">View all <i class="fas fa-arrow-right" style="font-size:.6rem;"></i></a>
         </div>
         <div class="row g-3">
             <div class="col-6 col-lg-3">
-                <a href="{% url 'admin_manage_users' %}" class="dash-stat-card">
-                    <div class="dash-stat-icon" style="background:rgba(10,74,97,.1);color:var(--rt-navy-light);"><i class="fas fa-users"></i></div>
-                    <div class="dash-stat-info">
-                        <div class="dash-stat-label">Total Users</div>
-                        <div class="dash-stat-value">{{ total_users }}</div>
-                        <div class="dash-stat-sub"><span class="dash-up">{{ approved_count }} approved</span></div>
-                    </div>
-                </a>
-            </div>
-            <div class="col-6 col-lg-3">
-                <a href="{% url 'admin_manage_users' %}?status=pending" class="dash-stat-card">
-                    <div class="dash-stat-icon" style="background:rgba(201,68,37,.1);color:var(--rt-coral-dark);"><i class="fas fa-user-clock"></i></div>
-                    <div class="dash-stat-info">
-                        <div class="dash-stat-label">Pending Users</div>
-                        <div class="dash-stat-value">{{ pending_count }}</div>
-                        <div class="dash-stat-sub">{% if pending_count > 0 %}<span class="dash-warn">Needs review</span>{% else %}All clear{% endif %}</div>
-                    </div>
-                </a>
-            </div>
-            <div class="col-6 col-lg-3">
-                <a href="{% url 'admin_manage_locations' %}" class="dash-stat-card">
-                    <div class="dash-stat-icon" style="background:rgba(14,124,134,.1);color:var(--rt-teal);"><i class="fas fa-map-location-dot"></i></div>
-                    <div class="dash-stat-info">
-                        <div class="dash-stat-label">Locations</div>
-                        <div class="dash-stat-value">{{ total_municipalities }}</div>
-                        <div class="dash-stat-sub">{{ total_provinces }} province{{ total_provinces|pluralize }} · {{ total_barangays }} brgy{{ total_barangays|pluralize }}</div>
-                    </div>
-                </a>
-            </div>
-            <div class="col-6 col-lg-3">
-                <a href="{% url 'admin_manage_species' %}" class="dash-stat-card">
-                    <div class="dash-stat-icon" style="background:rgba(232,93,58,.1);color:var(--rt-coral);"><i class="fas fa-mountain"></i></div>
-                    <div class="dash-stat-info">
-                        <div class="dash-stat-label">Coral Life Forms</div>
-                        <div class="dash-stat-value">{{ total_species }}</div>
-                        <div class="dash-stat-sub">{{ total_families }} famil{{ total_families|pluralize:"y,ies" }}</div>
-                    </div>
-                </a>
-            </div>
-        </div>
-    </div>
-
-    <!-- Assessment Stats -->
-    <div class="dash-section">
-        <div class="dash-section-head">
-            <p class="dash-section-title"><i class="fas fa-clipboard-list"></i> Assessments</p>
-            <a href="{% url 'admin_assessments' %}" class="dash-section-link">View All <i class="fas fa-arrow-right" style="font-size:.6rem;"></i></a>
-        </div>
-        <div class="row g-3">
-            <div class="col-6 col-lg-3">
-                <a href="{% url 'admin_assessments' %}" class="dash-stat-card">
+                <a href="{% url 'admin_assessments' %}" id="aTotal" class="dash-stat-card">
                     <div class="dash-stat-icon" style="background:rgba(6,46,63,.08);color:var(--rt-navy);"><i class="fas fa-layer-group"></i></div>
                     <div class="dash-stat-info">
-                        <div class="dash-stat-label">Total</div>
-                        <div class="dash-stat-value">{{ total_assessments }}</div>
-                        <div class="dash-stat-sub"><span class="dash-up">{{ recent_uploads }} this month</span></div>
+                        <div class="dash-stat-label">Total Assessments</div>
+                        <div class="dash-stat-value" id="statTotal">{{ total_assessments }}</div>
+                        <div class="dash-stat-sub" id="statTotalSub"><span class="dash-up">{{ recent_uploads }} this month</span></div>
                     </div>
                 </a>
             </div>
             <div class="col-6 col-lg-3">
-                <a href="{% url 'admin_assessments' %}?status=submitted" class="dash-stat-card">
+                <a href="{% url 'admin_assessments' %}?status=submitted" id="aPending" class="dash-stat-card">
                     <div class="dash-stat-icon" style="background:rgba(10,74,97,.1);color:var(--rt-navy-light);"><i class="fas fa-hourglass-half"></i></div>
                     <div class="dash-stat-info">
                         <div class="dash-stat-label">Pending Review</div>
-                        <div class="dash-stat-value">{{ pending_assessments }}</div>
-                        <div class="dash-stat-sub">{% if pending_assessments > 0 %}<span class="dash-warn">Awaiting action</span>{% else %}None pending{% endif %}</div>
+                        <div class="dash-stat-value" id="statPending">{{ pending_assessments }}</div>
+                        <div class="dash-stat-sub" id="statPendingSub">{% if pending_assessments > 0 %}<span class="dash-warn">Awaiting action</span>{% else %}None pending{% endif %}</div>
                     </div>
                 </a>
             </div>
             <div class="col-6 col-lg-3">
-                <a href="{% url 'admin_assessments' %}?status=approved" class="dash-stat-card">
+                <a href="{% url 'admin_assessments' %}?status=approved" id="aApproved" class="dash-stat-card">
                     <div class="dash-stat-icon" style="background:rgba(27,138,90,.1);color:var(--rt-success-dark);"><i class="fas fa-check-double"></i></div>
                     <div class="dash-stat-info">
                         <div class="dash-stat-label">Approved</div>
-                        <div class="dash-stat-value">{{ approved_assessments }}</div>
-                        <div class="dash-stat-sub"><span class="dash-up">{{ recent_approvals }} this month</span></div>
+                        <div class="dash-stat-value" id="statApproved">{{ approved_assessments }}</div>
+                        <div class="dash-stat-sub" id="statApprovedSub"><span class="dash-up">{{ recent_approvals }} this month</span></div>
                     </div>
                 </a>
             </div>
             <div class="col-6 col-lg-3">
-                <a href="{% url 'admin_assessments' %}?status=rejected" class="dash-stat-card">
+                <a href="{% url 'admin_assessments' %}?status=rejected" id="aRejected" class="dash-stat-card">
                     <div class="dash-stat-icon" style="background:rgba(232,93,58,.1);color:var(--rt-coral);"><i class="fas fa-times-circle"></i></div>
                     <div class="dash-stat-info">
                         <div class="dash-stat-label">Rejected</div>
-                        <div class="dash-stat-value">{{ rejected_assessments }}</div>
-                        <div class="dash-stat-sub">{% if rejected_assessments > 0 %}{{ rejected_assessments }} total{% else %}None{% endif %}</div>
+                        <div class="dash-stat-value" id="statRejected">{{ rejected_assessments }}</div>
+                        <div class="dash-stat-sub" id="statRejectedSub">{% if rejected_assessments > 0 %}{{ rejected_assessments }} total{% else %}None{% endif %}</div>
                     </div>
                 </a>
             </div>
         </div>
     </div>
 
-    <!-- Quick Actions -->
-    <div class="dash-section">
-        <div class="dash-section-head">
-            <p class="dash-section-title"><i class="fas fa-bolt"></i> Quick Actions</p>
-        </div>
-        <div class="row g-3">
-            <div class="col-6 col-md-4 col-lg-2">
-                <a href="{% url 'admin_create_user' %}" class="dash-action-card">
-                    <div class="dash-action-icon" style="background:rgba(10,74,97,.1);color:var(--rt-navy-light);"><i class="fas fa-user-plus"></i></div>
-                    <h6>Create User</h6>
-                    <p>Add a new user</p>
-                </a>
-            </div>
-            <div class="col-6 col-md-4 col-lg-2">
-                <a href="{% url 'admin_manage_users' %}" class="dash-action-card">
-                    <div class="dash-action-icon" style="background:rgba(14,124,134,.1);color:var(--rt-teal);"><i class="fas fa-users"></i></div>
-                    <h6>Manage Users</h6>
-                    <p>View and manage</p>
-                </a>
-            </div>
-            <div class="col-6 col-md-4 col-lg-2">
-                <a href="{% url 'admin_assessments' %}" class="dash-action-card">
-                    <div class="dash-action-icon" style="background:rgba(6,46,63,.08);color:var(--rt-navy);"><i class="fas fa-clipboard-list"></i></div>
-                    <h6>Assessments</h6>
-                    <p>Review submissions</p>
-                </a>
-            </div>
-            <div class="col-6 col-md-4 col-lg-2">
-                <a href="{% url 'admin_manage_species' %}" class="dash-action-card">
-                    <div class="dash-action-icon" style="background:rgba(232,93,58,.1);color:var(--rt-coral);"><i class="fas fa-mountain"></i></div>
-                    <h6>Coral Life Forms</h6>
-                    <p>Manage coral life forms</p>
-                </a>
-            </div>
-            <div class="col-6 col-md-4 col-lg-2">
-                <a href="{% url 'admin_manage_locations' %}" class="dash-action-card">
-                    <div class="dash-action-icon" style="background:rgba(10,74,97,.1);color:var(--rt-navy-light);"><i class="fas fa-map-marker-alt"></i></div>
-                    <h6>Locations</h6>
-                    <p>Manage geography</p>
-                </a>
-            </div>
-            <div class="col-6 col-md-4 col-lg-2">
-                <a href="{% url 'admin_manage_transect_coords' %}" class="dash-action-card">
-                    <div class="dash-action-icon" style="background:rgba(201,68,37,.1);color:var(--rt-coral-dark);"><i class="fas fa-crosshairs"></i></div>
-                    <h6>Coordinates</h6>
-                    <p>Reference coords</p>
-                </a>
-            </div>
-        </div>
-    </div>
-
-    <!-- Tables Row -->
+    <!-- Map + status breakdown + platform scope -->
     <div class="row g-3">
-        <!-- Pending Reviews -->
-        <div class="col-lg-6">
-            <div class="dash-section">
-                <div class="dash-section-head">
-                    <p class="dash-section-title"><i class="fas fa-clock"></i> Pending Reviews</p>
-                    {% if pending_assessments > 0 %}
-                    <a href="{% url 'admin_assessments' %}?status=submitted" class="dash-section-link">View All <i class="fas fa-arrow-right" style="font-size:.6rem;"></i></a>
-                    {% endif %}
-                </div>
-                <div class="dash-table-card">
-                    <div class="card-body">
-                        {% if recent_pending %}
-                        <div class="table-responsive">
-                            <table class="table dash-table">
-                                <thead>
-                                    <tr>
-                                        <th>Location</th>
-                                        <th>Uploaded By</th>
-                                        <th>Date</th>
-                                        <th></th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {% for a in recent_pending %}
-                                    <tr>
-                                        <td>
-                                            <div class="dash-name">{{ a.barangay.name }}</div>
-                                            <div class="dash-sub">{{ a.municipality.name }}</div>
-                                        </td>
-                                        <td><small>{{ a.uploaded_by.profile.get_full_name|default:a.uploaded_by.email }}</small></td>
-                                        <td class="dash-date">{{ a.assessment_date }}</td>
-                                        <td class="text-end">
-                                            <a href="{% url 'admin_assessment_detail' a.id %}" class="dash-view-btn"><i class="fas fa-eye"></i> Review</a>
-                                        </td>
-                                    </tr>
-                                    {% endfor %}
-                                </tbody>
-                            </table>
-                        </div>
-                        {% else %}
-                        <div class="dash-empty">
-                            <i class="fas fa-check-circle d-block"></i>
-                            <p>No pending reviews</p>
-                        </div>
-                        {% endif %}
+        <div class="col-lg-8">
+            <div class="dash-panel dash-panel-map">
+                <div class="dash-panel-head">
+                    <div>
+                        <h6><i class="fas fa-map"></i> Assessment Coverage</h6>
+                        <span class="dash-panel-sub">Filter by province, municipality or status — or click the map</span>
                     </div>
+                    <div class="dash-map-actions">
+                        <label class="dash-map-toggle" title="Show the last approved assessment's transects"><input type="checkbox" id="dashTransects" checked> Approved transects</label>
+                        <button type="button" id="dashBackProv" class="dash-back-btn" style="display:none;"><i class="fas fa-arrow-left"></i> All provinces</button>
+                        <button type="button" id="dashUndoMap" class="dash-clear-btn" style="display:none;" title="Undo last filter change"><i class="fas fa-rotate-left"></i> Undo</button>
+                        <button type="button" id="dashClearMap" class="dash-clear-btn" style="display:none;"><i class="fas fa-times-circle"></i> Reset</button>
+                    </div>
+                </div>
+                <div class="dash-map-filters">
+                    <div class="dash-filter">
+                        <label for="dashProvFilter">Province</label>
+                        <select id="dashProvFilter">
+                            <option value="">All provinces</option>
+                            {% for p in filter_provinces %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div class="dash-filter">
+                        <label for="dashMunFilter">Municipality</label>
+                        <select id="dashMunFilter" disabled>
+                            <option value="">All municipalities</option>
+                        </select>
+                    </div>
+                    <div class="dash-filter">
+                        <label for="dashStatusFilter">Status</label>
+                        <select id="dashStatusFilter">
+                            <option value="all">All statuses</option>
+                            <option value="approved">Approved</option>
+                            <option value="submitted">Pending</option>
+                            <option value="rejected">Rejected</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="dash-map-wrap">
+                    <div class="dash-map-badge" id="dashMapBadge" style="display:none;"></div>
+                    <div id="dashMap"></div>
+                </div>
+                <div class="dash-map-legend" id="dashMapLegend">
+                    <span><i style="background:#198754"></i> Barangays with assessments</span>
                 </div>
             </div>
         </div>
-
-        <!-- Recently Approved -->
-        <div class="col-lg-6">
-            <div class="dash-section">
-                <div class="dash-section-head">
-                    <p class="dash-section-title"><i class="fas fa-history"></i> Recently Approved</p>
-                    {% if recent_approved %}
-                    <a href="{% url 'admin_assessments' %}?status=approved" class="dash-section-link">View All <i class="fas fa-arrow-right" style="font-size:.6rem;"></i></a>
-                    {% endif %}
-                </div>
-                <div class="dash-table-card">
-                    <div class="card-body">
-                        {% if recent_approved %}
-                        <div class="table-responsive">
-                            <table class="table dash-table">
-                                <thead>
-                                    <tr>
-                                        <th>Location</th>
-                                        <th>Uploaded By</th>
-                                        <th>Approved</th>
-                                        <th></th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {% for a in recent_approved %}
-                                    <tr>
-                                        <td>
-                                            <div class="dash-name">{{ a.barangay.name }}</div>
-                                            <div class="dash-sub">{{ a.municipality.name }}</div>
-                                        </td>
-                                        <td><small>{{ a.uploaded_by.profile.get_full_name|default:a.uploaded_by.email }}</small></td>
-                                        <td class="dash-date">{{ a.approved_at|date:"M d, Y" }}</td>
-                                        <td class="text-end">
-                                            <a href="{% url 'admin_assessment_detail' a.id %}" class="dash-view-btn"><i class="fas fa-eye"></i> View</a>
-                                        </td>
-                                    </tr>
-                                    {% endfor %}
-                                </tbody>
-                            </table>
-                        </div>
-                        {% else %}
-                        <div class="dash-empty">
-                            <i class="fas fa-clipboard d-block"></i>
-                            <p>No approved assessments yet</p>
-                        </div>
-                        {% endif %}
+        <div class="col-lg-4">
+            <div class="dash-panel">
+                <div class="dash-panel-head">
+                    <div>
+                        <h6><i class="fas fa-chart-pie"></i> Status Breakdown</h6>
+                        <span class="dash-panel-sub" id="statusScope">All provinces</span>
                     </div>
+                </div>
+                <div class="dash-status-bar">
+                    <span class="dash-seg dash-seg-approved" id="barApproved" style="width:{% if total_assessments %}{% widthratio approved_assessments total_assessments 100 %}{% else %}0{% endif %}%"></span>
+                    <span class="dash-seg dash-seg-pending" id="barPending" style="width:{% if total_assessments %}{% widthratio pending_assessments total_assessments 100 %}{% else %}0{% endif %}%"></span>
+                    <span class="dash-seg dash-seg-rejected" id="barRejected" style="width:{% if total_assessments %}{% widthratio rejected_assessments total_assessments 100 %}{% else %}0{% endif %}%"></span>
+                </div>
+                <div class="dash-status-rows">
+                    <a href="{% url 'admin_assessments' %}?status=approved" class="dash-status-row" data-status="approved">
+                        <span class="dash-dot" style="background:#198754"></span>
+                        <span class="dash-status-label">Approved</span>
+                        <span class="dash-status-count" id="cntApproved">{{ approved_assessments }}</span>
+                        <span class="dash-status-pct" id="pctApproved">{% if total_assessments %}{% widthratio approved_assessments total_assessments 100 %}{% else %}0{% endif %}%</span>
+                    </a>
+                    <a href="{% url 'admin_assessments' %}?status=submitted" class="dash-status-row" data-status="submitted">
+                        <span class="dash-dot" style="background:#0d6efd"></span>
+                        <span class="dash-status-label">Pending</span>
+                        <span class="dash-status-count" id="cntPending">{{ pending_assessments }}</span>
+                        <span class="dash-status-pct" id="pctPending">{% if total_assessments %}{% widthratio pending_assessments total_assessments 100 %}{% else %}0{% endif %}%</span>
+                    </a>
+                    <a href="{% url 'admin_assessments' %}?status=rejected" class="dash-status-row" data-status="rejected">
+                        <span class="dash-dot" style="background:#dc3545"></span>
+                        <span class="dash-status-label">Rejected</span>
+                        <span class="dash-status-count" id="cntRejected">{{ rejected_assessments }}</span>
+                        <span class="dash-status-pct" id="pctRejected">{% if total_assessments %}{% widthratio rejected_assessments total_assessments 100 %}{% else %}0{% endif %}%</span>
+                    </a>
+                </div>
+                <div class="dash-status-foot"><span id="statusFootTotal">{{ total_assessments }}</span> assessment{{ total_assessments|pluralize }} on record</div>
+            </div>
+
+            <div class="dash-panel">
+                <div class="dash-panel-head">
+                    <div>
+                        <h6><i class="fas fa-database"></i> Platform Overview</h6>
+                        <span class="dash-panel-sub">ReefTrack data scope</span>
+                    </div>
+                </div>
+                <div class="dash-mini-list">
+                    <a href="{% url 'admin_manage_users' %}" class="dash-mini">
+                        <i class="fas fa-users" style="color:var(--rt-navy-light)"></i>
+                        <span class="dash-mini-label">Users</span>
+                        <span class="dash-mini-value">{{ total_users }}</span>
+                        <span class="dash-mini-sub">{{ approved_count }} approved · {{ pending_count }} pending</span>
+                    </a>
+                    <a href="{% url 'admin_manage_locations' %}" class="dash-mini">
+                        <i class="fas fa-map-location-dot" style="color:var(--rt-teal)"></i>
+                        <span class="dash-mini-label">Locations with assessments</span>
+                        <span class="dash-mini-value">{{ assessed_municipalities }}</span>
+                        <span class="dash-mini-sub">of {{ total_municipalities }} municipalities · {{ assessed_provinces }} of {{ total_provinces }} provinces · {{ assessed_barangays }} of {{ total_barangays }} brgys</span>
+                    </a>
+                    <a href="{% url 'admin_manage_species' %}" class="dash-mini">
+                        <i class="fas fa-mountain" style="color:var(--rt-coral)"></i>
+                        <span class="dash-mini-label">Coral Life Forms</span>
+                        <span class="dash-mini-value">{{ total_species }}</span>
+                        <span class="dash-mini-sub">{{ total_families }} famil{{ total_families|pluralize:"y,ies" }}</span>
+                    </a>
                 </div>
             </div>
         </div>
     </div>
-</div>
+
+    <!-- Action items -->
+    <div class="row g-3">
+        <div class="col-lg-6">
+            <div class="dash-panel">
+                <div class="dash-panel-head">
+                    <div>
+                        <h6><i class="fas fa-clock"></i> Pending Reviews</h6>
+                        <span class="dash-panel-sub">Submissions awaiting review</span>
+                    </div>
+                    {% if pending_assessments > 0 %}
+                    <a href="{% url 'admin_assessments' %}?status=submitted" class="dash-section-link">View all <i class="fas fa-arrow-right" style="font-size:.6rem;"></i></a>
+                    {% endif %}
+                </div>
+                <div id="pendingListWrap">
+                    {% include 'admin/dashboard_recent.html' with items=recent_pending mode='pending' %}
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-6">
+            <div class="dash-panel">
+                <div class="dash-panel-head">
+                    <div>
+                        <h6><i class="fas fa-history"></i> Recently Approved</h6>
+                        <span class="dash-panel-sub">Latest approved submissions</span>
+                    </div>
+                    {% if recent_approved %}
+                    <a href="{% url 'admin_assessments' %}?status=approved" class="dash-section-link">View all <i class="fas fa-arrow-right" style="font-size:.6rem;"></i></a>
+                    {% endif %}
+                </div>
+                <div id="approvedListWrap">
+                    {% include 'admin/dashboard_recent.html' with items=recent_approved mode='approved' %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+</div><!-- /dash-page -->
+
+<script src="/static/vendor/leaflet/leaflet.js"></script>
+<script>
+(function () {
+    var el = document.getElementById('dashMap');
+    if (!el || typeof L === 'undefined') return;
+
+    var mapUrl = '{% url "admin_dashboard_map" %}';
+    var statsUrl = '{% url "admin_dashboard_stats" %}';
+    var map = L.map('dashMap', { scrollWheelZoom: true }).setView([12.8797, 121.7740], 6);
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Tiles &copy; Esri', maxZoom: 18, maxNativeZoom: 16
+    }).addTo(map);
+    var transectLayer = L.layerGroup().addTo(map);
+
+    var STATUS_COLORS = { approved: '#198754', submitted: '#0d6efd', rejected: '#dc3545' };
+    var COVERED_COLOR = '#198754';
+    var BASE_STYLE = { color: '#94a3b8', weight: 1, opacity: .85, fillColor: '#e2e8f0', fillOpacity: .45 };
+    var BASE_HOVER = { color: '#d97706', weight: 1.8, opacity: 1, fillColor: '#e2e8f0', fillOpacity: .55 };
+    var baseLayers = [];
+    var baseById = {};
+    var baseLayerById = {};
+    var byId = {};
+    var layers = {};
+    var allBounds = L.latLngBounds([]);
+    var level = 'province';
+    var provId = null;
+    var munId = null;
+    var statusFilter = 'all';
+    var lastLabel = null;
+    var visibleCount = 0;
+    var tintCount = 0;
+    var transectShallow = 0;
+    var transectDeep = 0;
+    var showTransects = true;
+    var history = [];
+    var mapSeq = 0;
+    var statsSeq = 0;
+
+    var badge = document.getElementById('dashMapBadge');
+    var clearBtn = document.getElementById('dashClearMap');
+    var undoBtn = document.getElementById('dashUndoMap');
+    var backBtn = document.getElementById('dashBackProv');
+    var provSel = document.getElementById('dashProvFilter');
+    var munSel = document.getElementById('dashMunFilter');
+    var statusSel = document.getElementById('dashStatusFilter');
+    var transectToggle = document.getElementById('dashTransects');
+
+    function statusLabel() {
+        if (statusFilter === 'submitted') return 'pending';
+        return statusFilter;
+    }
+
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+
+    function colorFor(item) {
+        if (statusFilter !== 'all') return STATUS_COLORS[statusFilter];
+        return COVERED_COLOR;
+    }
+
+    // Light tint on provinces/municipalities that hold data, so the area is
+    // obvious even when the assessed barangays are small on screen.
+    function tintStyle(item) {
+        var color;
+        if (statusFilter !== 'all') {
+            color = (item[statusFilter] || 0) > 0 ? STATUS_COLORS[statusFilter] : null;
+        } else {
+            color = (item.total || 0) > 0 ? COVERED_COLOR : null;
+        }
+        if (!color) return null;
+        return { color: color, weight: 1.5, opacity: .9, fillColor: color, fillOpacity: .22 };
+    }
+
+    function tooltip(item, kind) {
+        var where = (kind === 'barangay' && item.municipality) ? (' · ' + item.municipality) : '';
+        var bits = [item.total + ' assessment' + (item.total === 1 ? '' : 's')];
+        if (item.approved) bits.push(item.approved + ' approved');
+        if (item.submitted) bits.push(item.submitted + ' pending');
+        if (item.rejected) bits.push(item.rejected + ' rejected');
+        return item.name + where + ' — ' + bits.join(' · ');
+    }
+
+    function popupHtml(item) {
+        var where = [item.municipality].filter(Boolean).join(', ');
+        var color = STATUS_COLORS[statusFilter] || '#198754';
+        var latest = item.approved_transects;
+        return '<div style="font-size:.8rem;line-height:1.45;">' +
+            '<strong>' + esc(item.name) + '</strong>' +
+            (where ? '<br>' + esc(where) : '') +
+            '<br><span style="color:' + color + ';font-weight:700;">' + item.total + '</span> assessment' +
+            (item.total === 1 ? '' : 's') +
+            '<br>' + item.approved + ' approved · ' + item.submitted + ' pending · ' + item.rejected + ' rejected' +
+            (latest ? '<br><span style="color:#64748b;">Last approved: ' + esc(latest.date) + '</span>' : '') +
+            '</div>';
+    }
+
+    function clearAll() {
+        baseLayers.forEach(function (l) { map.removeLayer(l); });
+        Object.keys(layers).forEach(function (id) { map.removeLayer(layers[id]); });
+        baseLayers = []; baseById = {}; baseLayerById = {}; layers = {}; byId = {};
+        allBounds = L.latLngBounds([]); visibleCount = 0; tintCount = 0;
+        transectLayer.clearLayers(); transectShallow = 0; transectDeep = 0;
+    }
+
+    // Administrative polygons: neutral context + a light tint where data lives.
+    function drawBase(items, kind) {
+        items.forEach(function (item) {
+            if (!item.boundary) return;
+            baseById[item.id] = item;
+            var layer = L.geoJSON(item.boundary, { style: tintStyle(item) || BASE_STYLE });
+            layer.bindTooltip(tooltip(item, kind), { sticky: true });
+            layer.on('mouseover', function () { layer.setStyle(BASE_HOVER); });
+            layer.on('mouseout', function () {
+                layer.setStyle(tintStyle(item) || BASE_STYLE);
+            });
+            layer.on('click', function () {
+                if (kind === 'province') selectProvince(item.id);
+                else selectMunicipality(item.id);
+            });
+            layer.addTo(map);
+            baseLayers.push(layer);
+            baseLayerById[item.id] = layer;
+            var b = layer.getBounds();
+            if (b && b.isValid()) allBounds.extend(b);
+        });
+    }
+
+    function drawBaseBoundary(boundary) {
+        if (!boundary) return;
+        var layer = L.geoJSON(boundary, { style: BASE_STYLE });
+        layer.addTo(map);
+        baseLayers.push(layer);
+        var b = layer.getBounds();
+        if (b && b.isValid()) allBounds.extend(b);
+    }
+
+    // Coloured polygons are always barangays, at every drill-down level.
+    function drawBarangays(items) {
+        items.forEach(function (item) {
+            byId[item.id] = item;
+            if (!item.boundary) return;
+            var color = colorFor(item);
+            var layer = L.geoJSON(item.boundary, {
+                style: { color: color, weight: 1.2, opacity: .95, fillColor: color, fillOpacity: .7 }
+            });
+            layer.bindTooltip(tooltip(item, 'barangay'), { sticky: true });
+            layer.bindPopup(popupHtml(item));
+            layer.on('click', function () { selectBarangay(item); });
+            layer.on('mouseover', function () { layer.setStyle({ weight: 2.2, fillOpacity: .85 }); });
+            layer.on('mouseout', function () { layer.setStyle({ weight: 1.2, fillOpacity: .7 }); });
+            layers[item.id] = layer;
+        });
+        applyVisibility();
+    }
+
+    // Transects of the barangay's most recent approved assessment.
+    function approvedTransects(item) {
+        return item.approved_transects || null;
+    }
+
+    // Only draw lines that actually sit on/next to the barangay, so old test
+    // coordinates stored elsewhere in the world never appear on the map.
+    function nearBarangay(layer, line) {
+        var b = layer.getBounds();
+        if (!b || !b.isValid()) return false;
+        var pad = 0.2;
+        var s = b.getSouth() - pad, n = b.getNorth() + pad;
+        var w = b.getWest() - pad, e = b.getEast() + pad;
+        return line.every(function (pt) {
+            return pt[0] >= s && pt[0] <= n && pt[1] >= w && pt[1] <= e;
+        });
+    }
+
+    // Shallow = cyan solid, deep = blue dashed, same colours as the public map.
+    function drawTransects() {
+        transectLayer.clearLayers();
+        transectShallow = 0;
+        transectDeep = 0;
+        if (!showTransects) return;
+        Object.keys(layers).forEach(function (id) {
+            var item = byId[id];
+            var lyr = layers[id];
+            var keep = (statusFilter === 'all') || ((item[statusFilter] || 0) > 0);
+            if (!keep) return;
+            var latest = approvedTransects(item);
+            if (!latest || !latest.transects) return;
+            latest.transects.forEach(function (t) {
+                var label = item.name + ' · transect ' + t.n;
+                if (t.s && nearBarangay(lyr, t.s)) {
+                    L.polyline(t.s, { color: '#0dcaf0', weight: 4, opacity: 1 })
+                        .bindTooltip(label + ' (shallow)', { sticky: true })
+                        .addTo(transectLayer);
+                    transectShallow++;
+                }
+                if (t.d && nearBarangay(lyr, t.d)) {
+                    L.polyline(t.d, { color: '#0d6efd', weight: 4, opacity: 1, dashArray: '5 4' })
+                        .bindTooltip(label + ' (deep)', { sticky: true })
+                        .addTo(transectLayer);
+                    transectDeep++;
+                }
+            });
+        });
+        if (transectShallow || transectDeep) {
+            // Keep lines above the barangay fills.
+            transectLayer.removeFrom(map);
+            transectLayer.addTo(map);
+        }
+    }
+
+    function applyVisibility() {
+        visibleCount = 0;
+        Object.keys(layers).forEach(function (id) {
+            var item = byId[id];
+            var layer = layers[id];
+            var keep = (statusFilter === 'all') || ((item[statusFilter] || 0) > 0);
+            if (keep) {
+                var color = colorFor(item);
+                layer.setStyle({ color: color, weight: 1.2, opacity: .95, fillColor: color, fillOpacity: .7 });
+                if (!map.hasLayer(layer)) layer.addTo(map);
+                visibleCount++;
+            } else if (map.hasLayer(layer)) {
+                map.removeLayer(layer);
+            }
+        });
+        tintCount = 0;
+        Object.keys(baseLayerById).forEach(function (id) {
+            var style = tintStyle(baseById[id]);
+            if (style) tintCount++;
+            baseLayerById[id].setStyle(style || BASE_STYLE);
+        });
+        drawTransects();
+        return visibleCount;
+    }
+
+    function fitBase() {
+        if (allBounds.isValid()) map.fitBounds(allBounds, { padding: [20, 20] });
+    }
+
+    function populateMunicipalities(munis) {
+        munSel.innerHTML = '<option value="">All municipalities</option>';
+        munis.forEach(function (m) {
+            var o = document.createElement('option');
+            o.value = m.id; o.textContent = m.name;
+            munSel.appendChild(o);
+        });
+        munSel.disabled = false;
+        if (munId) munSel.value = String(munId);
+    }
+
+    function reloadMap() {
+        var seq = ++mapSeq;
+        var params = [];
+        if (provId) params.push('province_id=' + provId);
+        if (munId) params.push('municipality_id=' + munId);
+        var url = mapUrl + (params.length ? ('?' + params.join('&')) : '');
+        fetch(url).then(function (r) { return r.json(); }).then(function (d) {
+            if (seq !== mapSeq) return;  // a newer request superseded this one
+            if (d.municipalities) populateMunicipalities(d.municipalities);
+            clearAll();
+            level = d.level || 'province';
+            if (level === 'barangay') {
+                drawBaseBoundary(d.municipality_boundary);
+            } else if (level === 'municipality') {
+                drawBase(d.municipalities || [], 'municipality');
+            } else {
+                drawBase(d.provinces || [], 'province');
+            }
+            drawBarangays(d.barangays || []);
+            fitBase();
+            if (d.province && provSel) provSel.value = String(d.province.id);
+            if (munId && munSel) munSel.value = String(munId);
+            updateLegend();
+            updateChrome();
+        }).catch(function () {});
+    }
+
+    function selectBarangay(item) {
+        var lyr = layers[item.id];
+        if (!lyr) return;
+        var b = lyr.getBounds();
+        if (b && b.isValid()) map.fitBounds(b, { padding: [40, 40], maxZoom: 14 });
+        lyr.openPopup();
+    }
+
+    function updateLegend() {
+        var lg = document.getElementById('dashMapLegend');
+        if (!lg) return;
+        var parts = [];
+        var color = statusFilter === 'all' ? COVERED_COLOR : STATUS_COLORS[statusFilter];
+        var scope = statusFilter === 'all' ? '' : (statusLabel() + ' ');
+        if (tintCount > 0) {
+            var adminWord = level === 'municipality' ? 'Municipalities' : 'Provinces';
+            parts.push('<span><i style="background:' + color + ';opacity:.4"></i> ' +
+                adminWord + ' with ' + scope + 'assessments</span>');
+        }
+        if (visibleCount > 0) {
+            parts.push('<span><i style="background:' + color + '"></i> Barangays with ' +
+                scope + 'assessments</span>');
+        }
+        if (transectShallow > 0) {
+            parts.push('<span><i style="width:.9rem;height:3px;border-radius:2px;background:#0dcaf0"></i> Shallow transects (last approved)</span>');
+        }
+        if (transectDeep > 0) {
+            parts.push('<span><i style="width:.9rem;height:3px;border-radius:2px;background:#0d6efd"></i> Deep transects (last approved)</span>');
+        }
+        lg.innerHTML = parts.join('');
+    }
+
+    function markStatusRows() {
+        var rows = document.querySelectorAll('.dash-status-row[data-status]');
+        for (var i = 0; i < rows.length; i++) {
+            var row = rows[i];
+            if (statusFilter === 'all') row.classList.remove('is-active');
+            else row.classList.toggle('is-active', row.getAttribute('data-status') === statusFilter);
+        }
+    }
+
+    var CARD_LINKS = [['aTotal', ''], ['aPending', 'submitted'], ['aApproved', 'approved'], ['aRejected', 'rejected']];
+
+    function buildQuery(status) {
+        var parts = [];
+        if (status) parts.push('status=' + status);
+        if (provId) parts.push('province=' + provId);
+        if (munId) parts.push('municipality=' + munId);
+        return parts.length ? ('?' + parts.join('&')) : '';
+    }
+
+    function updateNumbers(d) {
+        function setNum(id, v) { var e = document.getElementById(id); if (e) e.textContent = v; }
+        setNum('statTotal', d.total); setNum('statPending', d.pending);
+        setNum('statApproved', d.approved); setNum('statRejected', d.rejected);
+        var ts = document.getElementById('statTotalSub'); if (ts) ts.innerHTML = '<span class="dash-up">' + d.recent_uploads + ' this month</span>';
+        var as = document.getElementById('statApprovedSub'); if (as) as.innerHTML = '<span class="dash-up">' + d.recent_approvals + ' this month</span>';
+        var ps = document.getElementById('statPendingSub'); if (ps) ps.innerHTML = d.pending > 0 ? '<span class="dash-warn">Awaiting action</span>' : 'None pending';
+        var rs = document.getElementById('statRejectedSub'); if (rs) rs.textContent = d.rejected > 0 ? d.rejected + ' total' : 'None';
+        var pw = document.getElementById('pendingListWrap'); if (pw) pw.innerHTML = d.pending_html;
+        var aw = document.getElementById('approvedListWrap'); if (aw) aw.innerHTML = d.approved_html;
+        CARD_LINKS.forEach(function (pair) {
+            var a = document.getElementById(pair[0]); if (!a) return;
+            var base = a.getAttribute('href').split('?')[0];
+            a.setAttribute('href', base + buildQuery(pair[1]));
+        });
+        var t = d.total || 0;
+        function pctVal(v) { return t > 0 ? Math.round(v / t * 100) : 0; }
+        function setW(id, w) { var e = document.getElementById(id); if (e) e.style.width = w + '%'; }
+        setW('barApproved', pctVal(d.approved)); setW('barPending', pctVal(d.pending)); setW('barRejected', pctVal(d.rejected));
+        setNum('cntApproved', d.approved); setNum('pctApproved', pctVal(d.approved) + '%');
+        setNum('cntPending', d.pending); setNum('pctPending', pctVal(d.pending) + '%');
+        setNum('cntRejected', d.rejected); setNum('pctRejected', pctVal(d.rejected) + '%');
+        setNum('statusFootTotal', t);
+        var scope = 'All provinces';
+        if (munId && d.label) scope = d.label;
+        else if (provId) scope = d.label || 'Selected province';
+        setNum('statusScope', scope);
+        lastLabel = d.label || null;
+    }
+
+    function updateChrome() {
+        clearBtn.style.display = (provId || statusFilter !== 'all') ? '' : 'none';
+        if (munId) {
+            backBtn.style.display = '';
+            backBtn.innerHTML = '<i class="fas fa-arrow-left"></i> All municipalities';
+        } else if (provId) {
+            backBtn.style.display = '';
+            backBtn.innerHTML = '<i class="fas fa-arrow-left"></i> All provinces';
+        } else {
+            backBtn.style.display = 'none';
+        }
+
+        if (visibleCount === 0) {
+            badge.style.display = '';
+            badge.textContent = statusFilter === 'all'
+                ? 'No assessed barangays in this area'
+                : 'No barangays with ' + statusLabel() + ' assessments';
+            return;
+        }
+
+        var provName = (provId && provSel.options[provSel.selectedIndex]) ? provSel.options[provSel.selectedIndex].text : '';
+        var scope;
+        if (munId && lastLabel) scope = (provName ? provName + ' — ' : '') + lastLabel;
+        else if (provId) scope = provName;
+        else scope = 'All provinces';
+
+        if (statusFilter === 'all') {
+            badge.style.display = (scope === 'All provinces') ? 'none' : '';
+            badge.textContent = scope;
+        } else {
+            badge.style.display = '';
+            badge.textContent = statusLabel() + ' · ' + scope;
+        }
+    }
+
+    function fetchStats() {
+        var seq = ++statsSeq;
+        var params = [];
+        if (provId) params.push('province_id=' + provId);
+        if (munId) params.push('municipality_id=' + munId);
+        var url = statsUrl + (params.length ? ('?' + params.join('&')) : '');
+        fetch(url).then(function (r) { return r.json(); }).then(function (d) {
+            if (seq !== statsSeq) return;  // ignore out-of-order responses
+            updateNumbers(d);
+            updateChrome();
+        }).catch(function () {});
+    }
+
+    function sameState(a, b) {
+        return String(a.provId) === String(b.provId) &&
+            String(a.munId) === String(b.munId) &&
+            a.statusFilter === b.statusFilter;
+    }
+
+    function currentState() {
+        return { provId: provId, munId: munId, statusFilter: statusFilter };
+    }
+
+    function pushHistory() {
+        var now = currentState();
+        if (history.length && sameState(history[history.length - 1], now)) return;
+        history.push(now);
+        if (history.length > 40) history.shift();
+        updateUndo();
+    }
+
+    function updateUndo() {
+        if (!undoBtn) return;
+        undoBtn.style.display = history.length ? '' : 'none';
+    }
+
+    function restoreState(s) {
+        statusFilter = s.statusFilter;
+        if (statusSel) statusSel.value = statusFilter;
+        markStatusRows();
+        updateLegend();
+        provId = s.provId;
+        munId = s.munId;
+        if (provSel) provSel.value = provId ? String(provId) : '';
+        if (munId) {
+            if (munSel) munSel.value = String(munId);
+        } else {
+            munSel.innerHTML = '<option value="">All municipalities</option>';
+            munSel.disabled = !provId;
+            munSel.value = '';
+        }
+        reloadMap();
+        fetchStats();
+        updateUndo();
+    }
+
+    function undo() {
+        var now = currentState();
+        while (history.length) {
+            var s = history.pop();
+            if (!sameState(s, now)) { restoreState(s); return; }
+        }
+        updateUndo();
+    }
+
+    function selectProvince(id) {
+        pushHistory();
+        provId = id;
+        munId = null;
+        if (provSel) provSel.value = String(id);
+        reloadMap();
+        fetchStats();
+    }
+
+    function selectMunicipality(id) {
+        pushHistory();
+        munId = id;
+        if (munSel) munSel.value = String(id);
+        reloadMap();
+        fetchStats();
+    }
+
+    function backToMunicipalities() {
+        pushHistory();
+        munId = null;
+        if (munSel) munSel.value = '';
+        reloadMap();
+        fetchStats();
+    }
+
+    function backToProvinces(record) {
+        if (record !== false) pushHistory();
+        provId = null;
+        munId = null;
+        if (provSel) provSel.value = '';
+        munSel.innerHTML = '<option value="">All municipalities</option>';
+        munSel.disabled = true;
+        reloadMap();
+        fetchStats();
+    }
+
+    function resetAll() {
+        pushHistory();
+        statusFilter = 'all';
+        if (statusSel) statusSel.value = 'all';
+        markStatusRows();
+        updateLegend();
+        backToProvinces(false);
+        updateUndo();
+    }
+
+    if (provSel) provSel.addEventListener('change', function () {
+        if (this.value) selectProvince(this.value); else backToProvinces();
+    });
+    if (munSel) munSel.addEventListener('change', function () {
+        if (this.value) selectMunicipality(this.value);
+        else if (munId) backToMunicipalities();
+    });
+    if (statusSel) statusSel.addEventListener('change', function () {
+        if (this.value === statusFilter) return;
+        pushHistory();
+        statusFilter = this.value;
+        markStatusRows();
+        applyVisibility();
+        updateLegend();
+        updateChrome();
+    });
+    if (transectToggle) transectToggle.addEventListener('change', function () {
+        showTransects = this.checked;
+        drawTransects();
+        updateLegend();
+    });
+    backBtn.addEventListener('click', function (e) {
+        e.preventDefault();
+        if (munId) backToMunicipalities(); else backToProvinces();
+    });
+    if (undoBtn) undoBtn.addEventListener('click', function (e) { e.preventDefault(); undo(); });
+    clearBtn.addEventListener('click', function (e) { e.preventDefault(); resetAll(); });
+
+    markStatusRows();
+    updateLegend();
+    updateUndo();
+    reloadMap();
+})();
+</script>
 {% endblock %}

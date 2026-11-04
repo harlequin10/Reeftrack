@@ -1,7 +1,6 @@
 {% extends 'admin/base_admin.html' %}
-{% load geo_tags %}
 
-{% block title %}{{ municipality.name }} Barangays - Admin - ReefTrack{% endblock %}
+{% block title %}{{ municipality.name }} - Locations - Admin - ReefTrack{% endblock %}
 
 {% block extra_head %}
 <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css" />
@@ -9,76 +8,65 @@
 
 {% block content %}
 <div class="row mb-4">
-    <div class="col-12 d-flex justify-content-between align-items-center">
-        <div>
-            <h4 class="mb-0">
-                <a href="{% url 'admin_manage_municipalities' municipality.province_id %}" class="text-decoration-none text-muted">
-                    <i class="fas fa-arrow-left"></i>
-                </a>
-                <i class="fas fa-map-pin"></i> {{ municipality.name }} — Barangays &amp; Reference Coordinates
-            </h4>
-        </div>
-        <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#addBarangayModal">
-            <i class="fas fa-plus"></i> Add Barangay
-        </button>
+    <div class="col-12">
+        <h4 class="mb-0">
+            <a href="{% url 'admin_manage_municipalities' municipality.province_id %}" class="text-decoration-none text-muted">
+                <i class="fas fa-arrow-left"></i>
+            </a>
+            <i class="fas fa-map-pin"></i> {{ municipality.name }} — Barangays
+        </h4>
+        <small class="text-muted">Barangays are imported from PSA/PSGC — read-only. Reference coordinates can still be managed.</small>
     </div>
 </div>
 
 {% if barangays %}
 <div class="mb-3">
-    <div class="row">
-        <div class="col-md-6">
+    <div class="row g-2 align-items-center">
+        <div class="col-md-5">
             <div class="input-group">
                 <span class="input-group-text bg-white"><i class="fas fa-search text-muted"></i></span>
                 <input type="text" id="brgySearch" class="form-control" placeholder="Search barangay...">
             </div>
         </div>
-        <div class="col-md-6 text-end d-flex justify-content-end align-items-center gap-2">
-            <button class="btn btn-sm btn-danger d-none" id="bulkDeleteBrgyBtn" onclick="confirmBulkDeleteBrgy()">
-                <i class="fas fa-trash"></i> Delete Selected (<span id="selectedBrgyCount">0</span>)
-            </button>
+        <div class="col-md-4">
+            <select id="brgyStatusFilter" class="form-select" title="Filter by assessment status">
+                <option value="all" selected>All locations</option>
+                <option value="any">Has any assessment</option>
+                <option value="approved">Has approved assessments</option>
+                <option value="submitted">Has submitted assessments</option>
+                <option value="rejected">Has rejected assessments</option>
+            </select>
+        </div>
+        <div class="col-md-3 text-end">
             <small class="text-muted" id="brgyCount">{{ barangay_data|length }} barangay{{ barangay_data|length|pluralize }}</small>
         </div>
     </div>
 </div>
-<div class="mb-2">
-    <input type="checkbox" id="selectAllBrgy" class="form-check-input me-1" title="Select all">
-    <label for="selectAllBrgy" class="text-muted small">Select all</label>
-</div>
 <div class="accordion" id="barangayAccordion">
     {% for item in barangay_data %}
     {% with b=item.barangay coords=item.coords %}
-    <div class="accordion-item brgy-item" data-name="{{ b.name|lower }}" data-id="{{ b.id }}" data-assessments="{{ b.total_assessment_count }}">
+    <div class="accordion-item brgy-item" data-name="{{ b.name|lower }}" data-id="{{ b.id }}"
+         data-approved="{{ b.approved_assessment_count }}"
+         data-submitted="{{ b.submitted_assessment_count }}"
+         data-rejected="{{ b.rejected_assessment_count }}"
+         data-total="{{ b.total_assessment_count }}">
         <h2 class="accordion-header d-flex align-items-center">
-            <input type="checkbox" class="form-check-input brgy-check mx-2" value="{{ b.id }}">
             <button class="accordion-button collapsed flex-grow-1" type="button"
                     data-bs-toggle="collapse" data-bs-target="#brgy{{ b.id }}">
                 <strong>{{ b.name }}</strong>
                 <span class="badge bg-secondary ms-2">{{ coords|length }} ref{{ coords|length|pluralize }}</span>
-                {% if b.approved_assessment_count > 0 %}
-                <span class="badge bg-info ms-1">{{ b.approved_assessment_count }} assessment{{ b.approved_assessment_count|pluralize }}</span>
-                {% endif %}
+                {% if b.approved_assessment_count %}<span class="badge bg-success ms-2" title="Approved assessments">{{ b.approved_assessment_count }}</span>{% endif %}
+                {% if b.submitted_assessment_count %}<span class="badge bg-primary ms-1" title="Submitted assessments">{{ b.submitted_assessment_count }}</span>{% endif %}
+                {% if b.rejected_assessment_count %}<span class="badge bg-danger ms-1" title="Rejected assessments">{{ b.rejected_assessment_count }}</span>{% endif %}
             </button>
         </h2>
         <div id="brgy{{ b.id }}" class="accordion-collapse collapse" data-bs-parent="#barangayAccordion">
             <div class="accordion-body">
                 <div class="d-flex justify-content-end mb-2">
-                    <a class="btn btn-sm btn-outline-success me-1" title="View on Map"
+                    <a class="btn btn-sm btn-outline-success" title="View on Map"
                             href="{% url 'admin_location_map' 'barangay' b.id %}">
                         <i class="fas fa-map"></i> View Map
                     </a>
-                    <button class="btn btn-sm btn-outline-primary me-1" title="Edit Barangay Name"
-                            data-bs-toggle="modal" data-bs-target="#editBrgy{{ b.id }}">
-                        <i class="fas fa-edit"></i> Edit
-                    </button>
-                    <button class="btn btn-sm btn-outline-warning me-1" title="Move to Another Municipality"
-                            data-bs-toggle="modal" data-bs-target="#moveBrgy{{ b.id }}">
-                        <i class="fas fa-arrow-right"></i> Move
-                    </button>
-                    <button class="btn btn-sm btn-outline-danger" title="Delete Barangay"
-                            data-bs-toggle="modal" data-bs-target="#deleteBrgy{{ b.id }}">
-                        <i class="fas fa-trash"></i> Delete
-                    </button>
                 </div>
 
                 <div class="d-flex justify-content-between align-items-center mb-2">
@@ -164,7 +152,7 @@
     {% endfor %}
 </div>
 
-<!-- Modals -->
+<!-- Reference Coordinate Modals -->
 {% for item in barangay_data %}
 {% with b=item.barangay coords=item.coords %}
 <!-- Add Reference Modal -->
@@ -308,140 +296,15 @@
 </div>
 {% endif %}
 {% endfor %}
-
-<!-- Edit Barangay Modal -->
-<div class="modal fade" id="editBrgy{{ b.id }}" tabindex="-1">
-    <div class="modal-dialog">
-        <div class="modal-content">
-            <form method="POST" action="{% url 'admin_edit_barangay' b.id %}" enctype="multipart/form-data">
-                {% csrf_token %}
-                <div class="modal-header">
-                    <h5 class="modal-title">Edit Barangay</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body">
-                    <label class="form-label fw-bold">Name</label>
-                    <input type="text" class="form-control" name="name" value="{{ b.name }}" required>
-                    <hr>
-                    {% if b.boundary %}<script type="application/json" id="gbnd_bmap_edit_brgy_{{ b.id }}">{{ b.boundary|tojson }}</script>{% endif %}
-                    <label class="form-label fw-bold"><i class="fas fa-draw-polygon"></i> Draw Boundary (optional)</label>
-                    <div class="rt-geo-editor"
-                         data-map="bmap_edit_brgy_{{ b.id }}"
-                         data-draw="bdraw_edit_brgy_{{ b.id }}"
-                         data-undo="bund_edit_brgy_{{ b.id }}"
-                         data-clear="bclear_edit_brgy_{{ b.id }}"
-                         data-out="bjs_edit_brgy_{{ b.id }}"
-                         data-clearflag="bclr_edit_brgy_{{ b.id }}"
-                         data-status="bstatus_edit_brgy_{{ b.id }}"
-                         data-name="Barangay">
-                        <div class="d-flex gap-2 mb-2 flex-wrap">
-                            <button type="button" class="btn btn-sm btn-outline-primary" id="bdraw_edit_brgy_{{ b.id }}"><i class="fas fa-pen"></i> Draw / Add Point</button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" id="bund_edit_brgy_{{ b.id }}">Undo</button>
-                            <button type="button" class="btn btn-sm btn-outline-danger" id="bclear_edit_brgy_{{ b.id }}">Clear</button>
-                        </div>
-                        <button type="button" class="btn btn-sm btn-outline-dark rt-manual-btn mb-2" id="bmanual_edit_brgy_{{ b.id }}"><i class="fas fa-keyboard"></i> Type Coordinates</button>
-                        <div class="rt-manual-wrap d-none mb-2" id="bmanualwrap_edit_brgy_{{ b.id }}">
-                            <textarea class="form-control form-control-sm rt-manual-area" id="barea_edit_brgy_{{ b.id }}" rows="4" placeholder="One point per line: latitude, longitude&#10;6.9214, 125.0810&#10;6.9300, 125.0900&#10;&#10;(Alternatively, paste a GeoJSON Polygon/MultiPolygon)"></textarea>
-                            <div class="d-flex gap-2 mt-2">
-                                <button type="button" class="btn btn-sm btn-primary rt-manual-apply" id="bapply_edit_brgy_{{ b.id }}">Apply to Map</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary rt-manual-cancel" id="bcancel_edit_brgy_{{ b.id }}">Cancel</button>
-                            </div>
-                            <p class="form-text text-danger mb-0 rt-manual-err" id="berr_edit_brgy_{{ b.id }}" style="display:none"></p>
-                        </div>
-                        <div id="bmap_edit_brgy_{{ b.id }}" class="rt-geo-map rounded border mb-2" style="height:240px"></div>
-                        <p class="form-text" id="bstatus_edit_brgy_{{ b.id }}"></p>
-                        <input type="hidden" name="boundary_json" id="bjs_edit_brgy_{{ b.id }}">
-                        <input type="hidden" name="boundary_clear" id="bclr_edit_brgy_{{ b.id }}" value="">
-                    </div>
-                    <label class="form-label fw-bold mt-2">Boundary File (optional)</label>
-                    <input type="file" class="form-control" name="geometry_file" accept=".geojson,.json,application/geo+json,application/json">
-                    <div class="form-text">Draw the boundary on the map above, or upload a GeoJSON file (Polygon / MultiPolygon / Point).</div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Save Changes</button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
-<!-- Delete Barangay Modal -->
-<div class="modal fade" id="deleteBrgy{{ b.id }}" tabindex="-1">
-    <div class="modal-dialog">
-        <div class="modal-content">
-            <form method="POST" action="{% url 'admin_delete_barangay' b.id %}">
-                {% csrf_token %}
-                <div class="modal-header bg-danger text-white">
-                    <h5 class="modal-title">Delete Barangay</h5>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body">
-                    <p>Are you sure you want to delete <strong>{{ b.name }}</strong>?</p>
-                    {% if b.approved_assessment_count > 0 %}
-                    <div class="alert alert-danger py-2 mb-0">
-                        <i class="fas fa-exclamation-triangle"></i>
-                        This barangay has {{ b.approved_assessment_count }} assessment(s) and cannot be deleted.
-                    </div>
-                    {% endif %}
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    {% if b.approved_assessment_count == 0 %}
-                    <button type="submit" class="btn btn-danger">Delete</button>
-                    {% endif %}
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
-<!-- Move Barangay Modal -->
-<div class="modal fade" id="moveBrgy{{ b.id }}" tabindex="-1">
-    <div class="modal-dialog">
-        <div class="modal-content">
-            <form method="POST" action="{% url 'admin_move_barangay' b.id %}">
-                {% csrf_token %}
-                <div class="modal-header bg-warning text-white">
-                    <h5 class="modal-title">Move Barangay</h5>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body">
-                    <p>Move <strong>{{ b.name }}</strong> to a different municipality.</p>
-                    <div class="alert alert-info py-2 mb-3">
-                        <i class="fas fa-info-circle"></i>
-                        Its assessments (including approved ones) will be re-pointed to the new municipality and its province will follow automatically.
-                    </div>
-                    <label class="form-label fw-bold">New Municipality</label>
-                    <select class="form-select" name="new_municipality_id" required>
-                        <option value="">-- Select Municipality --</option>
-                        {% regroup municipalities by province.name as muni_groups %}
-                        {% for group in muni_groups %}
-                        <optgroup label="{{ group.grouper }}">
-                            {% for mp in group.list %}
-                            {% if mp.id != municipality.id %}
-                            <option value="{{ mp.id }}">{{ mp.name }}</option>
-                            {% endif %}
-                            {% endfor %}
-                        </optgroup>
-                        {% endfor %}
-                    </select>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-warning text-white">Move Barangay</button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
 {% endwith %}
 {% endfor %}
 
 {{ transect_data_json|json_script:"transect-data" }}
+{{ barangay_boundaries_json|json_script:"brgy-boundaries" }}
 <script src="/static/vendor/leaflet/leaflet.js"></script>
 <script>
 var transectData = JSON.parse(document.getElementById('transect-data').textContent);
+var brgyBoundaries = JSON.parse(document.getElementById('brgy-boundaries').textContent);
 var mapInstances = {};
 
 function waitForVisible(el, cb) {
@@ -451,10 +314,14 @@ function waitForVisible(el, cb) {
     setTimeout(function() { clearInterval(check); }, 3000);
 }
 
-function drawTransectsOnMap(map, transects, startNum) {
+function drawTransectsOnMap(map, transects, startNum, boundary) {
     var sIcon = L.divIcon({className:'',html:'<div style="background:#0dcaf0;color:#000;font-weight:bold;width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4);">S</div>',iconSize:[22,22],iconAnchor:[11,11]});
     var dIcon = L.divIcon({className:'',html:'<div style="background:#0d6efd;color:#fff;font-weight:bold;width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4);">D</div>',iconSize:[22,22],iconAnchor:[11,11]});
     var bounds = [];
+    if (boundary) {
+        var bl = L.geoJSON(boundary, {style:{color:'#b45309',weight:2.4,opacity:0.95,fillColor:'#f59e0b',fillOpacity:0.12}}).addTo(map);
+        try { var bb = bl.getBounds(); if (bb && bb.isValid()) { bounds.push(bb.getSouthWest(), bb.getNorthEast()); } } catch (e) {}
+    }
     transects.forEach(function(t, i) {
         var num = (startNum || 1) + i;
         if (t.sLat && t.sLng) { L.marker([t.sLat,t.sLng],{icon:sIcon}).addTo(map).bindPopup('Ref '+num+' — Shallow Start'); bounds.push([t.sLat,t.sLng]); }
@@ -479,7 +346,7 @@ var map = L.map('singleMap' + brgyId, {minZoom: 5, maxZoom: 18});
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {attribution:'Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ, USGS', maxZoom: 18, maxNativeZoom: 16}).addTo(map);
                 mapInstances['single_' + brgyId] = map;
                 var t = (transectData[brgyId] || []).filter(function(x) { return x.id === refId; });
-                drawTransectsOnMap(map, t, 1);
+                drawTransectsOnMap(map, t, 1, brgyBoundaries[brgyId]);
             });
         } else if (mapInstances['single_' + brgyId]) {
             mapInstances['single_' + brgyId].invalidateSize();
@@ -501,7 +368,7 @@ function toggleAllMap(brgyId) {
 var map = L.map('allMap' + brgyId, {minZoom: 5, maxZoom: 18});
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {attribution:'Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ, USGS', maxZoom: 18, maxNativeZoom: 16}).addTo(map);
                 mapInstances['all_' + brgyId] = map;
-                drawTransectsOnMap(map, transectData[brgyId] || [], 1);
+                drawTransectsOnMap(map, transectData[brgyId] || [], 1, brgyBoundaries[brgyId]);
             });
         } else if (mapInstances['all_' + brgyId]) {
             mapInstances['all_' + brgyId].invalidateSize();
@@ -512,212 +379,40 @@ var map = L.map('allMap' + brgyId, {minZoom: 5, maxZoom: 18});
 }
 </script>
 
+<script>
+var brgySearch = document.getElementById('brgySearch');
+var brgyStatusFilter = document.getElementById('brgyStatusFilter');
+
+function matchesStatus(item, st) {
+    if (st === 'all') return true;
+    if (st === 'any') return parseInt(item.getAttribute('data-total') || '0', 10) > 0;
+    return parseInt(item.getAttribute('data-' + st) || '0', 10) > 0;
+}
+
+function applyBrgyFilters() {
+    var q = (brgySearch.value || '').toLowerCase();
+    var st = brgyStatusFilter.value;
+    var visible = 0;
+    document.querySelectorAll('.brgy-item').forEach(function(item) {
+        var name = item.getAttribute('data-name') || '';
+        var show = name.indexOf(q) !== -1 && matchesStatus(item, st);
+        item.style.display = show ? '' : 'none';
+        if (show) visible++;
+    });
+    document.getElementById('brgyCount').textContent = visible + ' ' + (visible === 1 ? 'barangay' : 'barangays');
+}
+
+brgySearch.addEventListener('input', applyBrgyFilters);
+brgyStatusFilter.addEventListener('change', applyBrgyFilters);
+</script>
+
 {% else %}
 <div class="card">
     <div class="card-body text-center py-5">
         <i class="fas fa-map-pin fa-3x text-muted mb-3"></i>
         <h5>No barangays</h5>
-        <p class="text-muted">Add a barangay to {{ municipality.name }}.</p>
+        <p class="text-muted">No location data for this municipality.</p>
     </div>
 </div>
 {% endif %}
-
-<!-- Add Barangay Modal -->
-<div class="modal fade" id="addBarangayModal" tabindex="-1">
-    <div class="modal-dialog">
-        <div class="modal-content">
-            <form method="POST" action="{% url 'admin_add_barangay' municipality.id %}" enctype="multipart/form-data">
-                {% csrf_token %}
-                <div class="modal-header bg-success text-white">
-                    <h5 class="modal-title">Add Barangay to {{ municipality.name }}</h5>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body">
-                    <label class="form-label fw-bold">Barangay Name</label>
-                    <input type="text" class="form-control" name="name" required placeholder="e.g. Labangal">
-                    <hr>
-                    <label class="form-label fw-bold"><i class="fas fa-draw-polygon"></i> Draw Boundary (optional)</label>
-                    <div class="rt-geo-editor"
-                         data-map="bmap_add_brgy"
-                         data-draw="bdraw_add_brgy"
-                         data-undo="bund_add_brgy"
-                         data-clear="bclear_add_brgy"
-                         data-out="bjs_add_brgy"
-                         data-clearflag="bclr_add_brgy"
-                         data-status="bstatus_add_brgy"
-                         data-name="Barangay">
-                        <div class="d-flex gap-2 mb-2 flex-wrap">
-                            <button type="button" class="btn btn-sm btn-outline-primary" id="bdraw_add_brgy"><i class="fas fa-pen"></i> Draw / Add Point</button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" id="bund_add_brgy">Undo</button>
-                            <button type="button" class="btn btn-sm btn-outline-danger" id="bclear_add_brgy">Clear</button>
-                        </div>
-                        <button type="button" class="btn btn-sm btn-outline-dark rt-manual-btn mb-2" id="bmanual_add_brgy"><i class="fas fa-keyboard"></i> Type Coordinates</button>
-                        <div class="rt-manual-wrap d-none mb-2" id="bmanualwrap_add_brgy">
-                            <textarea class="form-control form-control-sm rt-manual-area" id="barea_add_brgy" rows="4" placeholder="One point per line: latitude, longitude&#10;6.9214, 125.0810&#10;6.9300, 125.0900&#10;&#10;(Alternatively, paste a GeoJSON Polygon/MultiPolygon)"></textarea>
-                            <div class="d-flex gap-2 mt-2">
-                                <button type="button" class="btn btn-sm btn-primary rt-manual-apply" id="bapply_add_brgy">Apply to Map</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary rt-manual-cancel" id="bcancel_add_brgy">Cancel</button>
-                            </div>
-                            <p class="form-text text-danger mb-0 rt-manual-err" id="berr_add_brgy" style="display:none"></p>
-                        </div>
-                        <div id="bmap_add_brgy" class="rt-geo-map rounded border mb-2" style="height:240px"></div>
-                        <p class="form-text" id="bstatus_add_brgy"></p>
-                        <input type="hidden" name="boundary_json" id="bjs_add_brgy">
-                        <input type="hidden" name="boundary_clear" id="bclr_add_brgy" value="">
-                    </div>
-                    <label class="form-label fw-bold mt-2">Boundary File (optional)</label>
-                    <input type="file" class="form-control" name="geometry_file" accept=".geojson,.json,application/geo+json,application/json">
-                    <div class="form-text">Draw the boundary on the map above, or upload a GeoJSON file (Polygon / MultiPolygon / Point).</div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-success">Add Barangay</button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
-<script>
-document.getElementById('brgySearch').addEventListener('input', function() {
-    var q = this.value.toLowerCase();
-    var items = document.querySelectorAll('.brgy-item');
-    var visible = 0;
-    items.forEach(function(item) {
-        var name = item.getAttribute('data-name') || '';
-        var show = name.indexOf(q) !== -1;
-        item.style.display = show ? '' : 'none';
-        if (show) visible++;
-    });
-    document.getElementById('brgyCount').textContent = visible + ' barangay' + (visible !== 1 ? 's' : '');
-});
-
-var selectAllBrgy = document.getElementById('selectAllBrgy');
-var brgyChecks = document.querySelectorAll('.brgy-check');
-var bulkBrgyBtn = document.getElementById('bulkDeleteBrgyBtn');
-var countBrgySpan = document.getElementById('selectedBrgyCount');
-
-selectAllBrgy.addEventListener('change', function() {
-    var checked = this.checked;
-    brgyChecks.forEach(function(c) {
-        var item = c.closest('.brgy-item');
-        if (item && item.style.display !== 'none') c.checked = checked;
-    });
-    updateBulkBrgyBtn();
-});
-
-brgyChecks.forEach(function(c) {
-    c.addEventListener('change', updateBulkBrgyBtn);
-});
-
-function updateBulkBrgyBtn() {
-    var sel = document.querySelectorAll('.brgy-check:checked').length;
-    countBrgySpan.textContent = sel;
-    bulkBrgyBtn.classList.toggle('d-none', sel === 0);
-}
-
-function confirmBulkDeleteBrgy() {
-    var selected = [];
-    var skippable = [];
-    var form = document.getElementById('bulkDeleteBrgyForm');
-    var existing = form.querySelectorAll('input[name="ids"]');
-    existing.forEach(function(e) { e.remove(); });
-
-    document.querySelectorAll('.brgy-check:checked').forEach(function(c) {
-        var item = c.closest('.brgy-item');
-        var name = item.querySelector('strong').textContent;
-        var assessments = parseInt(item.getAttribute('data-assessments')) || 0;
-        if (assessments > 0) {
-            skippable.push(name + ' (' + assessments + ' assessment(s))');
-        } else {
-            selected.push(name);
-            var input = document.createElement('input');
-            input.type = 'hidden';
-            input.name = 'ids';
-            input.value = c.value;
-            form.appendChild(input);
-        }
-    });
-
-    if (selected.length === 0 && skippable.length === 0) return;
-
-    document.getElementById('bulkDeleteBrgyCount').textContent = selected.length;
-    document.getElementById('bulkDeleteBrgyList').innerHTML = selected.map(function(n) {
-        return '<span class="badge bg-danger me-1 mb-1">' + n + '</span>';
-    }).join('');
-
-    var skipAlert = document.getElementById('bulkSkipBrgyAlert');
-    if (skippable.length > 0) {
-        skipAlert.classList.remove('d-none');
-        document.getElementById('bulkSkipBrgyText').textContent = skippable.length + ' will be skipped (used in assessments): ' + skippable.join(', ');
-    } else {
-        skipAlert.classList.add('d-none');
-    }
-
-    new bootstrap.Modal(document.getElementById('bulkDeleteBrgyModal')).show();
-}
-</script>
-
-<!-- Bulk Delete Confirmation Modal -->
-<div class="modal fade" id="bulkDeleteBrgyModal" tabindex="-1">
-    <div class="modal-dialog">
-        <div class="modal-content">
-            <form id="bulkDeleteBrgyForm" method="POST" action="{% url 'admin_bulk_delete_barangays' municipality.id %}">
-                {% csrf_token %}
-                <div class="modal-header bg-danger text-white">
-                    <h5 class="modal-title">Delete Selected Barangays</h5>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body">
-                    <p>You are about to delete <strong id="bulkDeleteBrgyCount">0</strong> barangay(s).</p>
-                    <div id="bulkDeleteBrgyList" class="mb-2"></div>
-                    <div id="bulkSkipBrgyAlert" class="alert alert-warning py-2 mb-0 d-none">
-                        <i class="fas fa-exclamation-triangle"></i>
-                        <span id="bulkSkipBrgyText"></span>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-danger">Delete</button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
-<script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/js/geo_draw.js"></script>
-<script>
-(function() {
-    var editors = document.querySelectorAll('.rt-geo-editor');
-    for (var i = 0; i < editors.length; i++) {
-        (function(ed) {
-            var mapId = ed.getAttribute('data-map');
-            var initial = null;
-            var sc = document.getElementById('gbnd_' + mapId);
-            if (sc) {
-                try { initial = JSON.parse(sc.textContent); } catch (e) { initial = null; }
-            }
-            var suffix = mapId.replace('bmap_', '');
-            RTGeoDraw.init({
-                mapEl: mapId,
-                drawBtn: 'bdraw_' + suffix,
-                undoBtn: 'bund_' + suffix,
-                clearBtn: 'bclear_' + suffix,
-                input: 'bjs_' + suffix,
-                clearFlag: 'bclr_' + suffix,
-                status: 'bstatus_' + suffix,
-                manualBtn: 'bmanual_' + suffix,
-                manualWrap: 'bmanualwrap_' + suffix,
-                manualArea: 'barea_' + suffix,
-                manualApply: 'bapply_' + suffix,
-                manualCancel: 'bcancel_' + suffix,
-                manualErr: 'berr_' + suffix,
-                name: ed.getAttribute('data-name') || 'Location',
-                initial: initial
-            });
-        })(editors[i]);
-    }
-})();
-</script>
 {% endblock %}

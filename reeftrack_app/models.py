@@ -51,9 +51,14 @@ class User(AbstractBaseUser, PermissionsMixin):
 
 class Province(models.Model):
     name = models.CharField(max_length=100, unique=True)
+    psgc_code = models.CharField(max_length=20, null=True, blank=True, unique=True, db_index=True,
+                                 help_text="PSA PSGC 10-digit code")
+    is_active = models.BooleanField(default=True, help_text="Inactive = deprecated/renamed location kept for history")
     latitude = models.DecimalField(max_digits=12, decimal_places=8, null=True, blank=True)
     longitude = models.DecimalField(max_digits=12, decimal_places=8, null=True, blank=True)
     boundary = models.JSONField(null=True, blank=True, help_text="GeoJSON geometry (Polygon / MultiPolygon / Point)")
+    boundary_simple = models.JSONField(null=True, blank=True,
+                                       help_text="Simplified GeoJSON geometry for list/map views (fewer vertices)")
 
     def __str__(self):
         return self.name
@@ -66,9 +71,14 @@ class Province(models.Model):
 class Municipality(models.Model):
     name = models.CharField(max_length=100)
     province = models.ForeignKey(Province, on_delete=models.CASCADE, related_name='municipalities')
+    psgc_code = models.CharField(max_length=20, null=True, blank=True, unique=True, db_index=True,
+                                 help_text="PSA PSGC 10-digit code")
+    is_active = models.BooleanField(default=True, help_text="Inactive = deprecated/renamed location kept for history")
     latitude = models.DecimalField(max_digits=12, decimal_places=8, null=True, blank=True)
     longitude = models.DecimalField(max_digits=12, decimal_places=8, null=True, blank=True)
     boundary = models.JSONField(null=True, blank=True, help_text="GeoJSON geometry (Polygon / MultiPolygon / Point)")
+    boundary_simple = models.JSONField(null=True, blank=True,
+                                       help_text="Simplified GeoJSON geometry for list/map views (fewer vertices)")
 
     def __str__(self):
         return self.name
@@ -82,15 +92,19 @@ class Municipality(models.Model):
 class Barangay(models.Model):
     name = models.CharField(max_length=100)
     municipality = models.ForeignKey(Municipality, on_delete=models.CASCADE, related_name='barangays')
+    psgc_code = models.CharField(max_length=20, null=True, blank=True, unique=True, db_index=True,
+                                 help_text="PSA PSGC 10-digit code")
+    is_active = models.BooleanField(default=True, help_text="Inactive = deprecated/renamed location kept for history")
     latitude = models.DecimalField(max_digits=12, decimal_places=8, null=True, blank=True)
     longitude = models.DecimalField(max_digits=12, decimal_places=8, null=True, blank=True)
     boundary = models.JSONField(null=True, blank=True, help_text="GeoJSON geometry (Polygon / MultiPolygon / Point)")
+    boundary_simple = models.JSONField(null=True, blank=True,
+                                       help_text="Simplified GeoJSON geometry for list/map views (fewer vertices)")
 
     def __str__(self):
         return f"{self.name}, {self.municipality.name}"
 
     class Meta:
-        unique_together = ['name', 'municipality']
         ordering = ['name']
 
 

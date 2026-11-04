@@ -128,6 +128,9 @@
         </a>
     </div>
 
+    {% url 'curator_assessments' as cov_list_url %}
+    {% include 'includes/dashboard_coverage.html' with cov_map_name='curator_dashboard_map' cov_stats_name='curator_dashboard_stats' cov_list_url=cov_list_url cov_filter_by_status=1 cov_accent='#d97706' %}
+
     <!-- Quick Actions -->
     <div class="cd-section-title"><i class="fas fa-bolt"></i> Quick Actions</div>
     <div class="cd-actions">

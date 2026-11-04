@@ -1,45 +1,68 @@
 {% extends 'admin/base_admin.html' %}
-{% load geo_tags %}
 
-{% block title %}Locations - Admin - ReefTrack{% endblock %}
+{% block title %}Provinces - Admin - ReefTrack{% endblock %}
 
 {% block extra_head %}
 <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css" />
+<style>
+    #provMap { width: 100%; height: 440px; border-radius: .5rem; z-index: 0; }
+    .map-legend { display: flex; flex-wrap: wrap; gap: 1rem; font-size: .8rem; }
+    .map-legend span { display: inline-flex; align-items: center; }
+    .map-legend i { width: .8rem; height: .8rem; border-radius: 50%; display: inline-block; margin-right: .35rem; }
+    .prov-row { cursor: pointer; }
+    .prov-row.is-active { background-color: rgba(13, 110, 253, .08); }
+    .prov-map-filter { background:#fff; padding:.5rem .55rem; border-radius:.5rem; box-shadow:0 1px 5px rgba(0,0,0,.35); width:200px; }
+    .prov-map-filter .form-control, .prov-map-filter .form-select { font-size:.8rem; }
+    .prov-map-filter .pmf-legend { display:flex; flex-wrap:wrap; gap:.5rem; font-size:.68rem; margin-top:.4rem; color:#4D6269; }
+    .prov-map-filter .pmf-legend span { display:inline-flex; align-items:center; }
+    .prov-map-filter .pmf-legend i { width:.6rem; height:.6rem; border-radius:50%; display:inline-block; margin-right:.25rem; }
+</style>
 {% endblock %}
 
 {% block content %}
 <div class="row mb-4">
-    <div class="col-12 d-flex justify-content-between align-items-center">
-        <h4 class="mb-0"><i class="fas fa-map-marker-alt"></i> Provinces</h4>
-        <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#addProvinceModal">
-            <i class="fas fa-plus"></i> Add Province
-        </button>
+    <div class="col-12">
+        <h4 class="mb-0"><i class="fas fa-map-marker-alt"></i> <span id="locHeadingText">Provinces with assessments</span></h4>
+        <small class="text-muted">Provinces are imported from the official PSA/PSGC dataset and are read-only. Use the filter to change what is shown.</small>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-header py-2 d-flex align-items-center">
+        <i class="fas fa-map me-2"></i> Assessment coverage map
+        <span class="ms-auto small text-muted">Boundaries reflect the current filter/search</span>
+    </div>
+    <div class="card-body p-2">
+        <div id="provMap"></div>
     </div>
 </div>
 
 <div class="card">
     <div class="card-body">
-        <div class="row mb-3">
-            <div class="col-md-6">
+        <div class="row mb-3 g-2 align-items-center">
+            <div class="col-md-5">
                 <div class="input-group">
                     <span class="input-group-text bg-white"><i class="fas fa-search text-muted"></i></span>
                     <input type="text" id="provSearch" class="form-control" placeholder="Search province...">
                 </div>
             </div>
-            <div class="col-md-6 text-end d-flex justify-content-end align-items-center gap-2">
-                <button class="btn btn-sm btn-danger d-none" id="bulkDeleteBtn" onclick="confirmBulkDelete()">
-                    <i class="fas fa-trash"></i> Delete Selected (<span id="selectedCount">0</span>)
-                </button>
-                    <small class="text-muted" id="provCount">{{ provinces|length }} province{{ provinces|length|pluralize }}</small>
+            <div class="col-md-4">
+                <select id="statusFilter" class="form-select" title="Filter by assessment status">
+                    <option value="any" selected>Provinces with assessments</option>
+                    <option value="all">All provinces of the Philippines</option>
+                    <option value="approved">Has approved assessments</option>
+                    <option value="submitted">Has submitted assessments</option>
+                    <option value="rejected">Has rejected assessments</option>
+                </select>
+            </div>
+            <div class="col-md-3 text-end">
+                <small class="text-muted" id="provCount">{{ provinces|length }} province{{ provinces|length|pluralize }}</small>
             </div>
         </div>
         <div class="table-responsive">
             <table class="table table-hover">
                 <thead>
                     <tr>
-                        <th style="width:40px;">
-                            <input type="checkbox" id="selectAll" class="form-check-input" title="Select all">
-                        </th>
                         <th>Province</th>
                         <th>Municipalities</th>
                         <th>Barangays</th>
@@ -49,10 +72,11 @@
                 </thead>
                 <tbody id="provTableBody">
                     {% for p in provinces %}
-                    <tr class="prov-row" data-id="{{ p.id }}" data-municipalities="{{ p.municipality_count }}">
-                        <td>
-                            <input type="checkbox" class="form-check-input prov-check" value="{{ p.id }}">
-                        </td>
+                    <tr class="prov-row" data-id="{{ p.id }}"
+                        data-approved="{{ p.approved_assessment_count }}"
+                        data-submitted="{{ p.submitted_assessment_count }}"
+                        data-rejected="{{ p.rejected_assessment_count }}"
+                        data-total="{{ p.total_assessment_count }}">
                         <td><strong>{{ p.name }}</strong></td>
                         <td>
                             <a href="{% url 'admin_manage_municipalities' p.id %}" class="badge bg-info text-decoration-none">
@@ -60,321 +84,311 @@
                             </a>
                         </td>
                         <td>{{ p.barangay_count }}</td>
-                        <td>{{ p.approved_assessment_count }}</td>
+                        <td>
+                            <span class="badge bg-success" title="Approved">{{ p.approved_assessment_count }}</span>
+                            <span class="badge bg-primary" title="Submitted">{{ p.submitted_assessment_count }}</span>
+                            <span class="badge bg-danger" title="Rejected">{{ p.rejected_assessment_count }}</span>
+                        </td>
                         <td>
                             <a href="{% url 'admin_location_map' 'province' p.id %}" class="btn btn-sm btn-outline-success" title="View on Map">
                                 <i class="fas fa-map"></i>
                             </a>
-                            <a href="{% url 'admin_manage_municipalities' p.id %}" class="btn btn-sm btn-outline-info" title="Manage Municipalities">
+                            <a href="{% url 'admin_manage_municipalities' p.id %}" class="btn btn-sm btn-outline-info" title="View Municipalities">
                                 <i class="fas fa-map-pin"></i>
                             </a>
-                            <button class="btn btn-sm btn-outline-primary" title="Edit"
-                                    data-bs-toggle="modal" data-bs-target="#editProv{{ p.id }}">
-                                <i class="fas fa-edit"></i>
-                            </button>
-                            <button class="btn btn-sm btn-outline-danger" title="Delete"
-                                    data-bs-toggle="modal" data-bs-target="#deleteProv{{ p.id }}">
-                                <i class="fas fa-trash"></i>
-                            </button>
                         </td>
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="6" class="text-center py-4">
+                        <td colspan="5" class="text-center py-4">
                             <i class="fas fa-map-marker-alt fa-3x text-muted mb-3 d-block"></i>
                             <h5>No provinces</h5>
-                            <p class="text-muted">Add a province to get started.</p>
+                            <p class="text-muted">No location data has been imported yet.</p>
                         </td>
                     </tr>
                     {% endfor %}
+                    <tr id="provNoMatch" style="display:none">
+                        <td colspan="5" class="text-center py-4 text-muted">
+                            <i class="fas fa-search fa-2x mb-2 d-block"></i>
+                            No provinces match the current filter.
+                        </td>
+                    </tr>
                 </tbody>
             </table>
         </div>
     </div>
 </div>
 
-<!-- Bulk Delete Confirmation Modal -->
-<div class="modal fade" id="bulkDeleteModal" tabindex="-1">
-    <div class="modal-dialog">
-        <div class="modal-content">
-            <form id="bulkDeleteForm" method="POST" action="{% url 'admin_bulk_delete_provinces' %}">
-                {% csrf_token %}
-                <div class="modal-header bg-danger text-white">
-                    <h5 class="modal-title">Delete Selected Provinces</h5>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body">
-                    <p>You are about to delete <strong id="bulkDeleteCount">0</strong> province(s).</p>
-                    <div id="bulkDeleteList" class="mb-2"></div>
-                    <div id="bulkSkipAlert" class="alert alert-warning py-2 mb-0 d-none">
-                        <i class="fas fa-exclamation-triangle"></i>
-                        <span id="bulkSkipText"></span>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-danger">Delete</button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
-<!-- Modals (outside table) -->
-{% for p in provinces %}
-<!-- Edit Modal -->
-<div class="modal fade" id="editProv{{ p.id }}" tabindex="-1">
-    <div class="modal-dialog">
-        <div class="modal-content">
-            <form method="POST" action="{% url 'admin_edit_province' p.id %}" enctype="multipart/form-data">
-                {% csrf_token %}
-                <div class="modal-header">
-                    <h5 class="modal-title">Edit Province</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body">
-                    <label class="form-label fw-bold">Name</label>
-                    <input type="text" class="form-control" name="name" value="{{ p.name }}" required>
-                    <hr>
-                    {% if p.boundary %}<script type="application/json" id="gbnd_bmap_edit_prov_{{ p.id }}">{{ p.boundary|tojson }}</script>{% endif %}
-                    <label class="form-label fw-bold"><i class="fas fa-draw-polygon"></i> Draw Boundary (optional)</label>
-                    <div class="rt-geo-editor"
-                         data-map="bmap_edit_prov_{{ p.id }}"
-                         data-draw="bdraw_edit_prov_{{ p.id }}"
-                         data-undo="bund_edit_prov_{{ p.id }}"
-                         data-clear="bclear_edit_prov_{{ p.id }}"
-                         data-out="bjs_edit_prov_{{ p.id }}"
-                         data-clearflag="bclr_edit_prov_{{ p.id }}"
-                         data-status="bstatus_edit_prov_{{ p.id }}"
-                         data-name="Province">
-                        <div class="d-flex gap-2 mb-2 flex-wrap">
-                            <button type="button" class="btn btn-sm btn-outline-primary" id="bdraw_edit_prov_{{ p.id }}"><i class="fas fa-pen"></i> Draw / Add Point</button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" id="bund_edit_prov_{{ p.id }}">Undo</button>
-                            <button type="button" class="btn btn-sm btn-outline-danger" id="bclear_edit_prov_{{ p.id }}">Clear</button>
-                        </div>
-                        <button type="button" class="btn btn-sm btn-outline-dark rt-manual-btn mb-2" id="bmanual_edit_prov_{{ p.id }}"><i class="fas fa-keyboard"></i> Type Coordinates</button>
-                        <div class="rt-manual-wrap d-none mb-2" id="bmanualwrap_edit_prov_{{ p.id }}">
-                            <textarea class="form-control form-control-sm rt-manual-area" id="barea_edit_prov_{{ p.id }}" rows="4" placeholder="One point per line: latitude, longitude&#10;6.9214, 125.0810&#10;6.9300, 125.0900&#10;&#10;(Alternatively, paste a GeoJSON Polygon/MultiPolygon)"></textarea>
-                            <div class="d-flex gap-2 mt-2">
-                                <button type="button" class="btn btn-sm btn-primary rt-manual-apply" id="bapply_edit_prov_{{ p.id }}">Apply to Map</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary rt-manual-cancel" id="bcancel_edit_prov_{{ p.id }}">Cancel</button>
-                            </div>
-                            <p class="form-text text-danger mb-0 rt-manual-err" id="berr_edit_prov_{{ p.id }}" style="display:none"></p>
-                        </div>
-                        <div id="bmap_edit_prov_{{ p.id }}" class="rt-geo-map rounded border mb-2" style="height:240px"></div>
-                        <p class="form-text" id="bstatus_edit_prov_{{ p.id }}"></p>
-                        <input type="hidden" name="boundary_json" id="bjs_edit_prov_{{ p.id }}">
-                        <input type="hidden" name="boundary_clear" id="bclr_edit_prov_{{ p.id }}" value="">
-                    </div>
-                    <label class="form-label fw-bold mt-2">Boundary File (optional)</label>
-                    <input type="file" class="form-control" name="geometry_file" accept=".geojson,.json,application/geo+json,application/json">
-                    <div class="form-text">Draw the boundary on the map above, or upload a GeoJSON file (Polygon / MultiPolygon / Point).</div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Save Changes</button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
-<!-- Delete Modal -->
-<div class="modal fade" id="deleteProv{{ p.id }}" tabindex="-1">
-    <div class="modal-dialog">
-        <div class="modal-content">
-            <form method="POST" action="{% url 'admin_delete_province' p.id %}">
-                {% csrf_token %}
-                <div class="modal-header bg-danger text-white">
-                    <h5 class="modal-title">Delete Province</h5>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body">
-                    <p>Are you sure you want to delete <strong>{{ p.name }}</strong>?</p>
-                    {% if p.municipality_count > 0 %}
-                    <div class="alert alert-danger py-2 mb-0">
-                        <i class="fas fa-exclamation-triangle"></i>
-                        This province contains {{ p.municipality_count }} municipality/municipalities and cannot be deleted.
-                    </div>
-                    {% endif %}
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    {% if p.municipality_count == 0 %}
-                    <button type="submit" class="btn btn-danger">Delete</button>
-                    {% endif %}
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-{% endfor %}
-
-<!-- Add Province Modal -->
-<div class="modal fade" id="addProvinceModal" tabindex="-1">
-    <div class="modal-dialog">
-        <div class="modal-content">
-            <form method="POST" action="{% url 'admin_add_province' %}" enctype="multipart/form-data">
-                {% csrf_token %}
-                <div class="modal-header bg-success text-white">
-                    <h5 class="modal-title">Add Province</h5>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body">
-                    <label class="form-label fw-bold">Province Name</label>
-                    <input type="text" class="form-control" name="name" required placeholder="e.g. Sarangani">
-                    <hr>
-                    <label class="form-label fw-bold"><i class="fas fa-draw-polygon"></i> Draw Boundary (optional)</label>
-                    <div class="rt-geo-editor"
-                         data-map="bmap_add_prov"
-                         data-draw="bdraw_add_prov"
-                         data-undo="bund_add_prov"
-                         data-clear="bclear_add_prov"
-                         data-out="bjs_add_prov"
-                         data-clearflag="bclr_add_prov"
-                         data-status="bstatus_add_prov"
-                         data-name="Province">
-                        <div class="d-flex gap-2 mb-2 flex-wrap">
-                            <button type="button" class="btn btn-sm btn-outline-primary" id="bdraw_add_prov"><i class="fas fa-pen"></i> Draw / Add Point</button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" id="bund_add_prov">Undo</button>
-                            <button type="button" class="btn btn-sm btn-outline-danger" id="bclear_add_prov">Clear</button>
-                        </div>
-                        <button type="button" class="btn btn-sm btn-outline-dark rt-manual-btn mb-2" id="bmanual_add_prov"><i class="fas fa-keyboard"></i> Type Coordinates</button>
-                        <div class="rt-manual-wrap d-none mb-2" id="bmanualwrap_add_prov">
-                            <textarea class="form-control form-control-sm rt-manual-area" id="barea_add_prov" rows="4" placeholder="One point per line: latitude, longitude&#10;6.9214, 125.0810&#10;6.9300, 125.0900&#10;&#10;(Alternatively, paste a GeoJSON Polygon/MultiPolygon)"></textarea>
-                            <div class="d-flex gap-2 mt-2">
-                                <button type="button" class="btn btn-sm btn-primary rt-manual-apply" id="bapply_add_prov">Apply to Map</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary rt-manual-cancel" id="bcancel_add_prov">Cancel</button>
-                            </div>
-                            <p class="form-text text-danger mb-0 rt-manual-err" id="berr_add_prov" style="display:none"></p>
-                        </div>
-                        <div id="bmap_add_prov" class="rt-geo-map rounded border mb-2" style="height:240px"></div>
-                        <p class="form-text" id="bstatus_add_prov"></p>
-                        <input type="hidden" name="boundary_json" id="bjs_add_prov">
-                        <input type="hidden" name="boundary_clear" id="bclr_add_prov" value="">
-                    </div>
-                    <label class="form-label fw-bold mt-2">Boundary File (optional)</label>
-                    <input type="file" class="form-control" name="geometry_file" accept=".geojson,.json,application/geo+json,application/json">
-                    <div class="form-text">Draw the boundary on the map above, or upload a GeoJSON file (Polygon / MultiPolygon / Point).</div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-success">Add Province</button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
+{{ province_map_data|json_script:"provMapData" }}
+{{ barangay_map_data|json_script:"provBgyData" }}
+<script src="/static/vendor/leaflet/leaflet.js"></script>
 <script>
-document.getElementById('provSearch').addEventListener('input', function() {
-    var q = this.value.toLowerCase();
-    var rows = document.querySelectorAll('.prov-row');
-    var visible = 0;
-    rows.forEach(function(row) {
-        var text = row.textContent.toLowerCase();
-        var show = text.indexOf(q) !== -1;
-        row.style.display = show ? '' : 'none';
-        if (show) visible++;
-    });
-    document.getElementById('provCount').textContent = visible + ' province' + (visible !== 1 ? 's' : '');
-});
+var provSearch = document.getElementById('provSearch');
+var statusFilter = document.getElementById('statusFilter');
 
-var selectAll = document.getElementById('selectAll');
-var checks = document.querySelectorAll('.prov-check');
-var bulkBtn = document.getElementById('bulkDeleteBtn');
-var countSpan = document.getElementById('selectedCount');
+// --- Coverage map ---
+var provLayers = {};
+var provBounds = {};
+var provData = {};
+var provStyles = {};
+var bgyLayers = {};
+var bgyData = {};
+var provMap = null;
+var mapSearch = null;
+var mapStatus = null;
+var mapLegend = null;
 
-selectAll.addEventListener('change', function() {
-    var checked = this.checked;
-    checks.forEach(function(c) {
-        var row = c.closest('.prov-row');
-        if (row.style.display !== 'none') c.checked = checked;
-    });
-    updateBulkBtn();
-});
+var STATUS_COLORS = { approved: '#198754', submitted: '#0d6efd', rejected: '#dc3545' };
+var COVERED_COLOR = '#198754';
+// Provinces are always drawn as neutral context; coverage colour comes from barangays.
+var BASE_STYLE = { color: '#94a3b8', weight: 1, opacity: .85, fillColor: '#e2e8f0', fillOpacity: .45 };
+var DIM_STYLE = { color: '#cbd5e1', weight: 1, opacity: .7, fillColor: '#eef2f5', fillOpacity: .25 };
+var HOVER_STYLE = { color: '#d97706', weight: 1.8, opacity: 1, fillColor: '#e2e8f0', fillOpacity: .55 };
 
-checks.forEach(function(c) {
-    c.addEventListener('change', updateBulkBtn);
-});
-
-function updateBulkBtn() {
-    var sel = document.querySelectorAll('.prov-check:checked').length;
-    countSpan.textContent = sel;
-    bulkBtn.classList.toggle('d-none', sel === 0);
+function activeStatus() {
+    return statusFilter ? statusFilter.value : 'any';
 }
 
-function confirmBulkDelete() {
-    var selected = [];
-    var skippable = [];
-    document.querySelectorAll('.prov-check:checked').forEach(function(c) {
-        var row = c.closest('.prov-row');
-        var name = row.querySelector('strong').textContent;
-        var muniCount = parseInt(row.getAttribute('data-municipalities')) || 0;
-        if (muniCount > 0) {
-            skippable.push(name + ' (' + muniCount + ' municipality/municipalities)');
-        } else {
-            selected.push(name);
-            var input = document.createElement('input');
-            input.type = 'hidden';
-            input.name = 'ids';
-            input.value = c.value;
-            document.getElementById('bulkDeleteForm').appendChild(input);
+// A light province tint so it is obvious where the data lives; barangays carry
+// the real coverage colour.
+function provinceTint(p, st) {
+    if (!p) return null;
+    if (st === 'approved') return p.approved > 0 ? STATUS_COLORS.approved : null;
+    if (st === 'submitted') return p.submitted > 0 ? STATUS_COLORS.submitted : null;
+    if (st === 'rejected') return p.rejected > 0 ? STATUS_COLORS.rejected : null;
+    return p.total > 0 ? COVERED_COLOR : null;
+}
+
+function provinceStyle(p, st) {
+    var tint = provinceTint(p, st);
+    if (!tint) return BASE_STYLE;
+    return { color: tint, weight: 1.5, opacity: .9, fillColor: tint, fillOpacity: .22 };
+}
+
+function bgyColor(b, st) {
+    if (st === 'approved' || st === 'submitted' || st === 'rejected') return STATUS_COLORS[st];
+    return COVERED_COLOR;
+}
+
+function bgyStyle(b, st) {
+    var color = bgyColor(b, st);
+    return { color: color, weight: 1.2, opacity: .95, fillColor: color, fillOpacity: .7 };
+}
+
+function bgyMatches(b, st) {
+    if (st === 'any' || st === 'all') return true;
+    return (b[st] || 0) > 0;
+}
+
+(function initMap() {
+    var el = document.getElementById('provMap');
+    var scriptEl = document.getElementById('provMapData');
+    var bgyEl = document.getElementById('provBgyData');
+    if (!el || !scriptEl || typeof L === 'undefined') return;
+    var data, barangays = [];
+    try { data = JSON.parse(scriptEl.textContent); } catch (e) { return; }
+    try { barangays = bgyEl ? JSON.parse(bgyEl.textContent) : []; } catch (e) { barangays = []; }
+
+    provMap = L.map('provMap', { scrollWheelZoom: true }).setView([12.8797, 121.7740], 6);
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ', maxZoom: 18, maxNativeZoom: 16
+    }).addTo(provMap);
+
+    var FilterControl = L.Control.extend({
+        options: { position: 'topright' },
+        onAdd: function () {
+            var div = L.DomUtil.create('div', 'prov-map-filter');
+            div.innerHTML =
+                '<input id="mapProvSearch" type="text" class="form-control form-control-sm mb-1" placeholder="Search province...">' +
+                '<select id="mapStatusFilter" class="form-select form-select-sm">' +
+                    '<option value="any">With assessments</option>' +
+                    '<option value="all">All provinces</option>' +
+                    '<option value="approved">Has approved</option>' +
+                    '<option value="submitted">Has submitted</option>' +
+                    '<option value="rejected">Has rejected</option>' +
+                '</select>' +
+                '<div class="pmf-legend"></div>';
+            L.DomEvent.disableClickPropagation(div);
+            L.DomEvent.disableScrollPropagation(div);
+            mapSearch = div.querySelector('#mapProvSearch');
+            mapStatus = div.querySelector('#mapStatusFilter');
+            mapLegend = div.querySelector('.pmf-legend');
+            mapSearch.value = provSearch.value || '';
+            mapStatus.value = statusFilter.value || 'any';
+            mapSearch.addEventListener('input', function () { setSearch(this.value); });
+            mapStatus.addEventListener('change', function () { setStatus(this.value); });
+            return div;
+        }
+    });
+    provMap.addControl(new FilterControl());
+
+    var allBounds = L.latLngBounds([]);
+
+    // Neutral province boundaries: always visible, click to open details.
+    data.forEach(function (p) {
+        if (!p.boundary) return;
+        var layer = L.geoJSON(p.boundary, { style: BASE_STYLE });
+        var html = '<strong>' + p.name + '</strong>' +
+            '<div class="text-muted small">' + p.municipalities + ' municipalities &middot; ' + p.barangays + ' barangays</div>' +
+            '<div class="mt-1"><span class="badge bg-success">' + p.approved + '</span> ' +
+            '<span class="badge bg-primary">' + p.submitted + '</span> ' +
+            '<span class="badge bg-danger">' + p.rejected + '</span></div><hr class="my-1">' +
+            '<a href="' + p.map_url + '" class="btn btn-sm btn-outline-success w-100 mb-1"><i class="fas fa-map"></i> View map</a>' +
+            '<a href="' + p.manage_url + '" class="btn btn-sm btn-outline-info w-100"><i class="fas fa-map-pin"></i> Municipalities</a>';
+        layer.bindPopup(html);
+        layer.on('click', function () { highlightRow(p.id); });
+        layer.on('mouseover', function () { layer.setStyle(HOVER_STYLE); });
+        layer.on('mouseout', function () {
+            layer.setStyle(provStyles[p.id] || BASE_STYLE);
+        });
+        layer.addTo(provMap);
+        provLayers[p.id] = layer;
+        provData[p.id] = p;
+        provStyles[p.id] = BASE_STYLE;
+        var b = layer.getBounds();
+        if (b && b.isValid()) {
+            provBounds[p.id] = b;
+            allBounds.extend(b);
         }
     });
 
-    if (selected.length === 0 && skippable.length === 0) return;
+    // Coloured polygons are barangays, never provinces.
+    barangays.forEach(function (b) {
+        if (!b.boundary || !b.province_id) return;
+        var layer = L.geoJSON(b.boundary, { style: bgyStyle(b, activeStatus()) });
+        var tip = b.name + (b.municipality ? (' &middot; ' + b.municipality) : '') +
+            ' &mdash; ' + b.total + ' assessment' + (b.total === 1 ? '' : 's');
+        layer.bindTooltip(tip, { sticky: true });
+        layer.bindPopup('<strong>' + b.name + '</strong>' +
+            (b.municipality ? '<div class="text-muted small">' + b.municipality + '</div>' : '') +
+            '<div class="mt-1"><span class="badge bg-success">' + b.approved + '</span> ' +
+            '<span class="badge bg-primary">' + b.submitted + '</span> ' +
+            '<span class="badge bg-danger">' + b.rejected + '</span></div>');
+        layer.on('mouseover', function () { layer.setStyle({ weight: 2.2, fillOpacity: .85 }); });
+        layer.on('mouseout', function () { layer.setStyle(bgyStyle(b, activeStatus())); });
+        layer.addTo(provMap);
+        bgyLayers[b.id] = layer;
+        bgyData[b.id] = b;
+    });
 
-    document.getElementById('bulkDeleteCount').textContent = selected.length;
-    document.getElementById('bulkDeleteList').innerHTML = selected.map(function(n) {
-        return '<span class="badge bg-danger me-1 mb-1">' + n + '</span>';
-    }).join('');
-
-    var skipAlert = document.getElementById('bulkSkipAlert');
-    if (skippable.length > 0) {
-        skipAlert.classList.remove('d-none');
-        document.getElementById('bulkSkipText').textContent = skippable.length + ' will be skipped (contain municipalities): ' + skippable.join(', ');
-    } else {
-        skipAlert.classList.add('d-none');
-    }
-
-    new bootstrap.Modal(document.getElementById('bulkDeleteModal')).show();
-}
-</script>
-
-<script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/js/geo_draw.js"></script>
-<script>
-(function() {
-    var editors = document.querySelectorAll('.rt-geo-editor');
-    for (var i = 0; i < editors.length; i++) {
-        (function(ed) {
-            var mapId = ed.getAttribute('data-map');
-            var initial = null;
-            var sc = document.getElementById('gbnd_' + mapId);
-            if (sc) {
-                try { initial = JSON.parse(sc.textContent); } catch (e) { initial = null; }
-            }
-            var suffix = mapId.replace('bmap_', '');
-            RTGeoDraw.init({
-                mapEl: mapId,
-                drawBtn: 'bdraw_' + suffix,
-                undoBtn: 'bund_' + suffix,
-                clearBtn: 'bclear_' + suffix,
-                input: 'bjs_' + suffix,
-                clearFlag: 'bclr_' + suffix,
-                status: 'bstatus_' + suffix,
-                manualBtn: 'bmanual_' + suffix,
-                manualWrap: 'bmanualwrap_' + suffix,
-                manualArea: 'barea_' + suffix,
-                manualApply: 'bapply_' + suffix,
-                manualCancel: 'bcancel_' + suffix,
-                manualErr: 'berr_' + suffix,
-                name: ed.getAttribute('data-name') || 'Location',
-                initial: initial
-            });
-        })(editors[i]);
-    }
+    if (allBounds.isValid()) provMap.fitBounds(allBounds, { padding: [20, 20] });
 })();
+
+function highlightRow(id) {
+    var row = document.querySelector('.prov-row[data-id="' + id + '"]');
+    if (!row) return;
+    document.querySelectorAll('.prov-row.is-active').forEach(function (r) { r.classList.remove('is-active'); });
+    row.classList.add('is-active');
+    row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function updateLegend(st, shown, tinted) {
+    if (!mapLegend) return;
+    if (!shown && !tinted) {
+        mapLegend.innerHTML = '<span class="text-muted">No assessed barangays in this view</span>';
+        return;
+    }
+    var parts = [];
+    var color = bgyColor(null, st);
+    var scope = (st === 'approved' || st === 'submitted' || st === 'rejected') ? (st + ' ') : '';
+    if (tinted) {
+        parts.push('<span><i style="background:' + color + ';opacity:.4"></i> Provinces with ' + scope + 'assessments</span>');
+    }
+    if (shown) {
+        parts.push('<span><i style="background:' + color + '"></i> Barangays with ' + scope + 'assessments</span>');
+    }
+    mapLegend.innerHTML = parts.join('');
+}
+
+function syncMap(visibleIds) {
+    var st = activeStatus();
+    var tinted = 0;
+    Object.keys(provLayers).forEach(function (id) {
+        var on = !!visibleIds[id];
+        // Keep every boundary visible; non-matching provinces just fade back.
+        var style = on ? provinceStyle(provData[id], st) : DIM_STYLE;
+        if (on && style !== BASE_STYLE) tinted++;
+        provStyles[id] = style;
+        provLayers[id].setStyle(style);
+    });
+    var shown = 0;
+    Object.keys(bgyLayers).forEach(function (id) {
+        var b = bgyData[id];
+        var layer = bgyLayers[id];
+        var keep = !!visibleIds[b.province_id] && bgyMatches(b, st);
+        if (keep) {
+            layer.setStyle(bgyStyle(b, st));
+            if (!provMap.hasLayer(layer)) layer.addTo(provMap);
+            shown++;
+        } else if (provMap.hasLayer(layer)) {
+            provMap.removeLayer(layer);
+        }
+    });
+    updateLegend(st, shown, tinted);
+}
+
+function matchesStatus(row, st) {
+    if (st === 'all') return true;
+    if (st === 'any') return parseInt(row.getAttribute('data-total') || '0', 10) > 0;
+    return parseInt(row.getAttribute('data-' + st) || '0', 10) > 0;
+}
+
+var statusTitles = {
+    any: 'Provinces with assessments',
+    all: 'All provinces of the Philippines',
+    approved: 'Provinces with approved assessments',
+    submitted: 'Provinces with submitted assessments',
+    rejected: 'Provinces with rejected assessments'
+};
+
+function applyProvFilters() {
+    var q = (provSearch.value || '').toLowerCase();
+    var st = statusFilter.value;
+    var visible = 0;
+    var visibleIds = {};
+    var rows = document.querySelectorAll('.prov-row');
+    rows.forEach(function(row) {
+        var matchText = row.textContent.toLowerCase().indexOf(q) !== -1;
+        var show = matchText && matchesStatus(row, st);
+        row.style.display = show ? '' : 'none';
+        if (show) { visible++; visibleIds[row.getAttribute('data-id')] = true; }
+    });
+    document.getElementById('provCount').textContent = visible + ' ' + (visible === 1 ? 'province' : 'provinces');
+    document.getElementById('provNoMatch').style.display = (visible === 0 && rows.length > 0) ? '' : 'none';
+
+    syncMap(visibleIds);
+
+    var title = statusTitles[st] || 'Locations';
+    document.getElementById('locHeadingText').textContent = title;
+    document.title = title + ' - Admin - ReefTrack';
+}
+
+function setSearch(v) {
+    provSearch.value = v;
+    if (mapSearch) mapSearch.value = v;
+    applyProvFilters();
+}
+function setStatus(v) {
+    statusFilter.value = v;
+    if (mapStatus) mapStatus.value = v;
+    applyProvFilters();
+}
+
+provSearch.addEventListener('input', function () { setSearch(this.value); });
+statusFilter.addEventListener('change', function () { setStatus(this.value); });
+
+document.querySelectorAll('.prov-row').forEach(function (row) {
+    row.addEventListener('click', function (e) {
+        if (e.target.closest('a')) return;
+        var id = row.getAttribute('data-id');
+        var layer = provLayers[id];
+        if (!layer || !provMap) return;
+        var b = provBounds[id];
+        if (b) provMap.fitBounds(b, { padding: [30, 30], maxZoom: 11 });
+        layer.openPopup();
+    });
+});
+
+applyProvFilters();
 </script>
 {% endblock %}

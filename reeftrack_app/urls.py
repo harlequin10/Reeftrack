@@ -18,8 +18,14 @@ urlpatterns = [
     # Dashboard URLs
     path('dashboard/', views.dashboard, name='dashboard'),
     path('admin-dashboard/', views.admin_dashboard, name='admin_dashboard'),
+    path('admin-dashboard/map/', views.admin_dashboard_map, name='admin_dashboard_map'),
+    path('admin-dashboard/stats/', views.admin_dashboard_stats, name='admin_dashboard_stats'),
     path('curator-dashboard/', views.curator_dashboard, name='curator_dashboard'),
+    path('curator-dashboard/map/', views.curator_dashboard_map, name='curator_dashboard_map'),
+    path('curator-dashboard/stats/', views.curator_dashboard_stats, name='curator_dashboard_stats'),
     path('contributor-dashboard/', views.contributor_dashboard, name='contributor_dashboard'),
+    path('contributor-dashboard/map/', views.contributor_dashboard_map, name='contributor_dashboard_map'),
+    path('contributor-dashboard/stats/', views.contributor_dashboard_stats, name='contributor_dashboard_stats'),
     
     # Admin Management URLs
     path('manage/users/', views.admin_manage_users, name='admin_manage_users'),
@@ -98,6 +104,7 @@ urlpatterns = [
 
     # Location map view (province / municipality / barangay)
     path('manage/locations/view/<str:loc_type>/<int:loc_id>/', views.admin_location_map, name='admin_location_map'),
+    path('manage/locations/boundary/<str:loc_type>/<int:loc_id>/', views.admin_location_boundary, name='admin_location_boundary'),
 
     # ==================== ADMIN SPECIES MANAGEMENT ====================
     path('manage/coral-life-forms/', views.admin_manage_species, name='admin_manage_species'),
