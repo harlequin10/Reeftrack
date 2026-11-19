@@ -3,6 +3,7 @@ import json
 import tempfile
 import shutil
 from decimal import Decimal
+from urllib.parse import quote
 from django.conf import settings
 from django.shortcuts import render, redirect, get_object_or_404
 from django.http import Http404
@@ -26,8 +27,8 @@ from .forms import RegisterForm, LoginForm, AdminCreateUserForm, UserProfileForm
 from .decorators import admin_required, curator_required, contributor_required
 from .models import (
     UserProfile, Province, Municipality, Barangay, Assessment,
-    Transect, Species, TransectSpecies, AssessmentImage, Contributor, CustomMethodology,
-    BarangayTransect
+    Transect, Species, SpeciesAlias, TransectSpecies, AssessmentImage, Contributor,
+    CustomMethodology, BarangayTransect
 )
 
 User = get_user_model()
@@ -1493,11 +1494,54 @@ def reference_used_in_any_assessment(btc):
     ).exists()
 
 
-def get_or_create_species(sub_category, major_category, source=None):
+def _resolve_species_alias(sub_category, major_category, before=None):
+    """Return the alias row for a former species name, if one exists.
+
+    When ``before`` is given (an assessment's creation time), only aliases
+    created at or after that time are considered. This limits renames to
+    assessments that were already uploaded before the rename; later uploads
+    using a stale name are treated as new.
+    """
+    aliases = SpeciesAlias.objects.select_related('species').filter(
+        sub_category=sub_category.strip().upper(),
+        major_category=major_category.strip().upper(),
+    )
+    if before is not None:
+        aliases = aliases.filter(created_at__gte=before)
+    return aliases.first()
+
+
+def _clear_species_aliases(sub_category, major_category):
+    """Remove aliases for a name that is now a real Species name."""
+    return SpeciesAlias.objects.filter(
+        sub_category=sub_category.strip().upper(),
+        major_category=major_category.strip().upper(),
+    ).delete()
+
+
+def _record_species_rename(species, old_sub_category, old_major_category):
+    """Remember a Species' former name so pending Excel uploads still match."""
+    old_sub = old_sub_category.strip().upper()
+    old_major = old_major_category.strip().upper()
+    if (
+        old_sub == species.sub_category.strip().upper()
+        and old_major == species.major_category.strip().upper()
+    ):
+        return
+    SpeciesAlias.objects.update_or_create(
+        sub_category=old_sub,
+        major_category=old_major,
+        defaults={'species': species},
+    )
+
+
+def get_or_create_species(sub_category, major_category, source=None, assessment=None):
     """
     Case-insensitive get_or_create for Species.
     Normalizes both fields to UPPER CASE to prevent duplicates like
     'Acroporidae' vs 'ACROPORIDAE'.
+    Former names recorded in SpeciesAlias resolve to the renamed species only
+    when the assessment existed before the rename.
     Returns (species, created).
     """
     sub_norm = sub_category.strip().upper()
@@ -1510,6 +1554,12 @@ def get_or_create_species(sub_category, major_category, source=None):
     ).first()
     if species:
         return species, False
+    alias = _resolve_species_alias(
+        sub_norm, major_norm,
+        before=getattr(assessment, 'created_at', None),
+    )
+    if alias:
+        return alias.species, False
     return Species.objects.get_or_create(
         sub_category=sub_norm,
         major_category=major_norm,
@@ -1535,7 +1585,7 @@ def populate_species_from_excel(assessment):
                     continue
                 species, created = get_or_create_species(
                     sp['sub_category'], sp['major_category'],
-                    source=Species.SOURCE_ASSESSMENT,
+                    source=Species.SOURCE_ASSESSMENT, assessment=assessment,
                 )
                 TransectSpecies.objects.create(
                     transect=transect, species=species, depth='shallow', cover=cover
@@ -1551,7 +1601,7 @@ def populate_species_from_excel(assessment):
                     continue
                 species, created = get_or_create_species(
                     sp['sub_category'], sp['major_category'],
-                    source=Species.SOURCE_ASSESSMENT,
+                    source=Species.SOURCE_ASSESSMENT, assessment=assessment,
                 )
                 TransectSpecies.objects.create(
                     transect=transect, species=species, depth='deep', cover=cover
@@ -1671,20 +1721,38 @@ def get_review_warnings(all_species, assessment):
     """
     from collections import defaultdict
 
+    # Resolve former names so renamed species are compared canonically.
+    current_names = {
+        (sub.lower(), major.lower())
+        for sub, major in Species.objects.values_list('sub_category', 'major_category')
+    }
+    alias_targets = {
+        (a.sub_category.lower(), a.major_category.lower()): (
+            a.species.sub_category.lower(), a.species.major_category.lower()
+        )
+        for a in SpeciesAlias.objects.select_related('species').filter(
+            created_at__gte=assessment.created_at
+        )
+    }
+
+    def canonical_key(sub_category, major_category):
+        key = (sub_category.lower(), major_category.lower())
+        return alias_targets.get(key, key)
+
     # Build per-depth species sets
     depth_species = defaultdict(set)
     for sp in all_species:
-        key = (sp['sub_category'].lower(), sp['major_category'].lower(), round(sp['cover'], 2))
+        sub, major = canonical_key(sp['sub_category'], sp['major_category'])
+        key = (sub, major, round(sp['cover'], 2))
         depth_species[sp['depth'].lower()].add(key)
-        sp['is_new'] = not Species.objects.filter(
-            sub_category__iexact=sp['sub_category'],
-            major_category__iexact=sp['major_category'],
-        ).exists()
+        raw_key = (sp['sub_category'].lower(), sp['major_category'].lower())
+        sp['is_new'] = raw_key not in current_names and raw_key not in alias_targets
 
     # 1. Within-assessment duplicates (shallow vs deep same transect)
     within_warnings = []
     for sp in all_species:
-        sp['_key'] = (sp['sub_category'].lower(), sp['major_category'].lower(), round(sp['cover'], 2))
+        sub, major = canonical_key(sp['sub_category'], sp['major_category'])
+        sp['_key'] = (sub, major, round(sp['cover'], 2))
     by_transect = defaultdict(list)
     for sp in all_species:
         by_transect[sp['transect']].append(sp)
@@ -1715,7 +1783,7 @@ def get_review_warnings(all_species, assessment):
                 })
 
     # 2. Duplicate against approved assessments (same barangay)
-    current_set = {(sp['sub_category'].lower(), sp['major_category'].lower(), round(sp['cover'], 2)) for sp in all_species}
+    current_set = {sp['_key'] for sp in all_species}
     duplicate_warnings = []
     if current_set:
         same_barangay = Assessment.objects.filter(
@@ -1800,24 +1868,25 @@ def validate_species_list(species_items):
                 'status': 'existing',
                 'matched_species_id': exact.id,
             })
-        else:
-            clean_name = re.sub(r'\s*\([^)]*\)\s*$', '', sub_cat).strip().lower()
-            similar = None
-            for s in existing_qs:
-                db_clean = re.sub(r'\s*\([^)]*\)\s*$', '', s.sub_category).strip().lower()
-                if db_clean == clean_name:
-                    similar = s
-                    break
-            results.append({
-                'sub_category': sub_cat,
-                'major_category': major_cat,
-                'status': 'new' if not similar else 'similar',
-                'suggested_match': similar.id if similar else None,
-                'suggested_name': (
-                    f"{similar.display_sub_category} ({similar.display_major_category})"
-                    if similar else None
-                ),
-            })
+            continue
+
+        clean_name = re.sub(r'\s*\([^)]*\)\s*$', '', sub_cat).strip().lower()
+        similar = None
+        for s in existing_qs:
+            db_clean = re.sub(r'\s*\([^)]*\)\s*$', '', s.sub_category).strip().lower()
+            if db_clean == clean_name:
+                similar = s
+                break
+        results.append({
+            'sub_category': sub_cat,
+            'major_category': major_cat,
+            'status': 'new' if not similar else 'similar',
+            'suggested_match': similar.id if similar else None,
+            'suggested_name': (
+                f"{similar.display_sub_category} ({similar.display_major_category})"
+                if similar else None
+            ),
+        })
     return results
 
 
@@ -3536,8 +3605,16 @@ def _admin_assessments_filter_context(request):
 
     total_count = assessments.count()
 
-    # Paginate (10 assessments per page)
-    paginator = Paginator(assessments, 10)
+    # Paginate with a user-selectable page size.
+    per_page_options = [10, 25, 50, 100]
+    try:
+        per_page = int(request.GET.get('per_page', per_page_options[0]))
+    except (ValueError, TypeError):
+        per_page = per_page_options[0]
+    if per_page not in per_page_options:
+        per_page = per_page_options[0]
+
+    paginator = Paginator(assessments, per_page)
     page = request.GET.get('page', 1)
     try:
         assessments_page = paginator.page(page)
@@ -3564,6 +3641,9 @@ def _admin_assessments_filter_context(request):
         'date_to': date_to,
         'sort_by': sort_by,
         'total_count': total_count,
+        'per_page': per_page,
+        'per_page_str': str(per_page),
+        'per_page_options': per_page_options,
         'stats': stats,
     }
 
@@ -4085,6 +4165,10 @@ def admin_manage_municipalities(request, province_id):
     return render(request, 'admin/locations/municipalities.html', {
         'province': province,
         'municipalities': municipalities,
+        'all_provinces': Province.objects.defer('boundary').order_by('name'),
+        'municipality_boundaries_json': {
+            str(m.id): m.boundary_simple for m in municipalities if m.boundary_simple
+        },
     })
 
 
@@ -4133,17 +4217,69 @@ def admin_edit_province(request, province_id):
     return redirect('admin_manage_locations')
 
 
+def _delete_assessments_with_files(assessments):
+    """Delete the given assessments along with any files they own.
+
+    Location deletion is only allowed when no approved assessment references
+    the location, but submitted/rejected assessments still exist and would
+    otherwise trigger ``PROTECT``. They are removed here so the location can
+    be deleted.
+    """
+    count = 0
+    for assessment in assessments:
+        if assessment.thesis_pdf:
+            thesis_path = assessment.thesis_pdf.path if hasattr(assessment.thesis_pdf, 'path') else None
+            if thesis_path and os.path.exists(thesis_path):
+                try:
+                    os.remove(thesis_path)
+                except OSError:
+                    pass
+        for image in assessment.images.all():
+            image_path = image.image.path if hasattr(image.image, 'path') else None
+            if image_path and os.path.exists(image_path):
+                try:
+                    os.remove(image_path)
+                except OSError:
+                    pass
+        for transect in assessment.transects.all():
+            for field_name in ('shallow_excel', 'deep_excel'):
+                field_file = getattr(transect, field_name)
+                path = field_file.path if field_file and hasattr(field_file, 'path') else None
+                if path and os.path.exists(path):
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        pass
+        assessment.delete()
+        count += 1
+    return count
+
+
 @login_required
 @admin_required
 def admin_delete_province(request, province_id):
     province = get_object_or_404(Province, id=province_id)
     if request.method == 'POST':
         name = province.name
-        if province.municipalities.exists():
-            messages.error(request, f'Cannot delete "{name}" — it contains municipalities.')
+        approved = Assessment.objects.filter(
+            municipality__province=province, status='approved'
+        )
+        if approved.exists():
+            messages.error(
+                request,
+                f'Cannot delete "{name}" — it has {approved.count()} approved '
+                'assessment(s). Only locations without approved assessments '
+                'can be deleted.'
+            )
             return redirect('admin_manage_locations')
-        province.delete()
+        with transaction.atomic():
+            removed = _delete_assessments_with_files(
+                Assessment.objects.filter(municipality__province=province)
+            )
+            province.delete()
         cache.clear()
+        if removed:
+            notify_assessment_refresh('delete')
         messages.success(request, f'Province "{name}" deleted.')
     return redirect('admin_manage_locations')
 
@@ -4277,16 +4413,31 @@ def admin_edit_municipality(request, municipality_id):
 @login_required
 @admin_required
 def admin_delete_municipality(request, municipality_id):
-    """Admin: Delete a municipality."""
+    """Admin: Delete a municipality. Only allowed when it has no approved
+    assessments. Submitted/rejected assessments are deleted with it."""
     municipality = get_object_or_404(Municipality, id=municipality_id)
     province_id = municipality.province_id
     if request.method == 'POST':
         name = municipality.name
-        if municipality.assessments.exists():
-            messages.error(request, f'Cannot delete "{name}" — it is used in existing assessments.')
+        approved = Assessment.objects.filter(
+            municipality=municipality, status='approved'
+        )
+        if approved.exists():
+            messages.error(
+                request,
+                f'Cannot delete "{name}" — it has {approved.count()} approved '
+                'assessment(s). Only locations without approved assessments '
+                'can be deleted.'
+            )
             return redirect('admin_manage_municipalities', province_id=province_id)
-        municipality.delete()
+        with transaction.atomic():
+            removed = _delete_assessments_with_files(
+                Assessment.objects.filter(municipality=municipality)
+            )
+            municipality.delete()
         cache.clear()
+        if removed:
+            notify_assessment_refresh('delete')
         messages.success(request, f'Municipality "{name}" deleted.')
     return redirect('admin_manage_municipalities', province_id=province_id)
 
@@ -4552,6 +4703,7 @@ def admin_manage_barangays(request, municipality_id):
         'barangays': barangays,
         'barangay_data': barangay_data,
         'all_transects': all_transects,
+        'all_municipalities': Municipality.objects.select_related('province').defer('boundary').order_by('province__name', 'name'),
         'transect_data_json': transect_data_json,
         'barangay_boundaries_json': {str(b.id): b.boundary_simple for b in barangays if b.boundary_simple},
     })
@@ -4816,16 +4968,29 @@ def admin_edit_barangay(request, barangay_id):
 @login_required
 @admin_required
 def admin_delete_barangay(request, barangay_id):
-    """Admin: Delete a barangay."""
+    """Admin: Delete a barangay. Only allowed when it has no approved
+    assessments. Submitted/rejected assessments are deleted with it."""
     barangay = get_object_or_404(Barangay, id=barangay_id)
     municipality_id = barangay.municipality_id
     if request.method == 'POST':
         name = barangay.name
-        if barangay.assessments.exists():
-            messages.error(request, f'Cannot delete "{name}" — it is used in existing assessments.')
+        approved = Assessment.objects.filter(barangay=barangay, status='approved')
+        if approved.exists():
+            messages.error(
+                request,
+                f'Cannot delete "{name}" — it has {approved.count()} approved '
+                'assessment(s). Only locations without approved assessments '
+                'can be deleted.'
+            )
             return redirect('admin_manage_barangays', municipality_id=municipality_id)
-        barangay.delete()
+        with transaction.atomic():
+            removed = _delete_assessments_with_files(
+                Assessment.objects.filter(barangay=barangay)
+            )
+            barangay.delete()
         cache.clear()
+        if removed:
+            notify_assessment_refresh('delete')
         messages.success(request, f'Barangay "{name}" deleted.')
     return redirect('admin_manage_barangays', municipality_id=municipality_id)
 
@@ -4937,11 +5102,62 @@ def admin_add_family(request):
             return redirect('admin_manage_species')
         code = request.POST.get('code', '').strip()
         sub = request.POST.get('sub_category', '').strip()
+        sub_category = sub.strip().upper() if sub else f'OTHER {name.upper()}'
+        _clear_species_aliases(sub_category, name.upper())
         if sub:
-            Species.objects.create(sub_category=sub.strip().upper(), major_category=name.upper(), code=code)
+            Species.objects.create(sub_category=sub_category, major_category=name.upper(), code=code)
         else:
-            Species.objects.create(sub_category=f'OTHER {name.upper()}', major_category=name.upper(), code=code or name[:3].upper())
+            Species.objects.create(sub_category=sub_category, major_category=name.upper(), code=code or name[:3].upper())
         messages.success(request, f'Family "{name.upper()}" created with initial coral life form.')
+    return redirect('admin_manage_species')
+
+
+def _family_species_redirect(family_name):
+    """Redirect back to a family's coral life form page (uses ?name=)."""
+    return redirect(f"{reverse('admin_manage_family_species')}?name={quote(family_name)}")
+
+
+@login_required
+@admin_required
+def admin_edit_family(request, family_name):
+    """Admin: Rename a coral family (major category).
+
+    The name is stored on every Species row in the family, and assessments
+    reference those rows by foreign key, so renaming propagates to every
+    assessment (including approved ones) automatically.
+    """
+    if request.method == 'POST':
+        new_name = request.POST.get('name', '').strip().upper()
+        old_name = family_name.strip().upper()
+        if not new_name:
+            messages.error(request, 'Family name is required.')
+            return redirect('admin_manage_species')
+        if new_name == old_name:
+            messages.info(request, 'No changes made.')
+            return redirect('admin_manage_species')
+        if Species.objects.filter(major_category__iexact=new_name).exclude(
+            major_category__iexact=old_name
+        ).exists():
+            messages.error(request, f'Family "{new_name}" already exists.')
+            return redirect('admin_manage_species')
+        with transaction.atomic():
+            species_rows = list(Species.objects.filter(major_category__iexact=family_name))
+            for sp in species_rows:
+                _clear_species_aliases(sp.sub_category, new_name)
+            updated = Species.objects.filter(major_category__iexact=family_name).update(
+                major_category=new_name
+            )
+            for sp in species_rows:
+                sp.major_category = new_name
+                _record_species_rename(sp, sp.sub_category, old_name)
+        if updated:
+            messages.success(
+                request,
+                f'Family renamed to "{new_name}". {updated} coral life form(s) updated '
+                f'across all assessments.'
+            )
+        else:
+            messages.error(request, f'Family "{family_name}" was not found.')
     return redirect('admin_manage_species')
 
 
@@ -4978,14 +5194,15 @@ def admin_add_species(request, family_name):
         code = request.POST.get('code', '').strip()
         if not sub_category:
             messages.error(request, 'Coral life form name is required.')
-            return redirect('admin_manage_family_species_by_name', family_name=family_name)
+            return _family_species_redirect(family_name)
         sub_category = sub_category.strip().upper()
         if Species.objects.filter(sub_category__iexact=sub_category, major_category__iexact=family_name).exists():
             messages.error(request, f'Coral life form "{sub_category}" already exists in {family_name}.')
-            return redirect('admin_manage_family_species_by_name', family_name=family_name)
+            return _family_species_redirect(family_name)
+        _clear_species_aliases(sub_category, family_name)
         Species.objects.create(sub_category=sub_category, major_category=family_name.strip().upper(), code=code)
         messages.success(request, f'Coral life form "{sub_category}" added to {family_name.upper()}.')
-    return redirect('admin_manage_family_species_by_name', family_name=family_name)
+    return _family_species_redirect(family_name)
 
 
 @login_required
@@ -4999,17 +5216,25 @@ def admin_edit_species(request, species_id):
         code = request.POST.get('code', '').strip()
         if not sub_category:
             messages.error(request, 'Coral life form name is required.')
-            return redirect('admin_manage_family_species_by_name', family_name=family_name)
+            return _family_species_redirect(family_name)
         sub_category = sub_category.strip().upper()
         if Species.objects.filter(sub_category__iexact=sub_category, major_category__iexact=family_name).exclude(id=species_id).exists():
             messages.error(request, f'Coral life form "{sub_category}" already exists in {family_name}.')
-            return redirect('admin_manage_family_species_by_name', family_name=family_name)
-        species.sub_category = sub_category
-        species.major_category = family_name.strip().upper()
-        species.code = code
-        species.save()
-        messages.success(request, f'Coral life form updated to "{sub_category}".')
-    return redirect('admin_manage_family_species_by_name', family_name=family_name)
+            return _family_species_redirect(family_name)
+        old_sub_category = species.sub_category
+        old_major_category = species.major_category
+        with transaction.atomic():
+            _clear_species_aliases(sub_category, family_name)
+            species.sub_category = sub_category
+            species.major_category = family_name.strip().upper()
+            species.code = code
+            species.save()
+            _record_species_rename(species, old_sub_category, old_major_category)
+        messages.success(
+            request,
+            f'Coral life form updated to "{sub_category}". All assessments using it were updated.'
+        )
+    return _family_species_redirect(family_name)
 
 
 @login_required
@@ -5025,10 +5250,10 @@ def admin_delete_species(request, species_id):
         ).exists()
         if has_approved:
             messages.error(request, f'Cannot delete "{name}" — it is used in an approved assessment.')
-            return redirect('admin_manage_family_species_by_name', family_name=family_name)
+            return _family_species_redirect(family_name)
         species.delete()
         messages.success(request, f'Coral life form "{name}" deleted.')
-    return redirect('admin_manage_family_species_by_name', family_name=family_name)
+    return _family_species_redirect(family_name)
 
 
 @login_required
@@ -5128,7 +5353,16 @@ def _curator_assessments_filter_context(request):
 
     total_count = assessments.count()
 
-    paginator = Paginator(assessments, 10)
+    # Paginate with a user-selectable page size.
+    per_page_options = [10, 25, 50, 100]
+    try:
+        per_page = int(request.GET.get('per_page', per_page_options[0]))
+    except (ValueError, TypeError):
+        per_page = per_page_options[0]
+    if per_page not in per_page_options:
+        per_page = per_page_options[0]
+
+    paginator = Paginator(assessments, per_page)
     page = request.GET.get('page', 1)
     try:
         assessments_page = paginator.page(page)
@@ -5155,6 +5389,9 @@ def _curator_assessments_filter_context(request):
         'date_to': date_to,
         'sort_by': sort_by,
         'total_count': total_count,
+        'per_page': per_page,
+        'per_page_str': str(per_page),
+        'per_page_options': per_page_options,
         'stats': stats,
     }
 

@@ -1,4 +1,5 @@
 {% extends 'admin/base_admin.html' %}
+{% load l10n %}
 
 {% block title %}Provinces - Admin - ReefTrack{% endblock %}
 
@@ -6,6 +7,7 @@
 <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css" />
 <style>
     #provMap { width: 100%; height: 440px; border-radius: .5rem; z-index: 0; }
+    .location-boundary-map { width: 100%; height: 260px; border-radius: .5rem; z-index: 0; }
     .map-legend { display: flex; flex-wrap: wrap; gap: 1rem; font-size: .8rem; }
     .map-legend span { display: inline-flex; align-items: center; }
     .map-legend i { width: .8rem; height: .8rem; border-radius: 50%; display: inline-block; margin-right: .35rem; }
@@ -21,9 +23,14 @@
 
 {% block content %}
 <div class="row mb-4">
-    <div class="col-12">
-        <h4 class="mb-0"><i class="fas fa-map-marker-alt"></i> <span id="locHeadingText">Provinces with assessments</span></h4>
-        <small class="text-muted">Provinces are imported from the official PSA/PSGC dataset and are read-only. Use the filter to change what is shown.</small>
+    <div class="col-12 d-flex flex-wrap justify-content-between align-items-start gap-3">
+        <div>
+            <h4 class="mb-0"><i class="fas fa-map-marker-alt"></i> <span id="locHeadingText">Provinces with assessments</span></h4>
+            <small class="text-muted">Add or edit provinces and their coordinates. Renaming a province updates every assessment that uses it.</small>
+        </div>
+        <button class="btn btn-success flex-shrink-0" type="button" data-bs-toggle="modal" data-bs-target="#addProvinceModal">
+            <i class="fas fa-plus"></i> Add Province
+        </button>
     </div>
 </div>
 
@@ -96,6 +103,25 @@
                             <a href="{% url 'admin_manage_municipalities' p.id %}" class="btn btn-sm btn-outline-info" title="View Municipalities">
                                 <i class="fas fa-map-pin"></i>
                             </a>
+                            <button type="button" class="btn btn-sm btn-outline-primary" title="Edit Province"
+                                    data-bs-toggle="modal" data-bs-target="#editProvinceModal"
+                                    data-action="{% url 'admin_edit_province' p.id %}"
+                                    data-id="{{ p.id }}"
+                                    data-name="{{ p.name }}"
+                                    data-lat="{{ p.latitude|default_if_none:''|unlocalize }}"
+                                    data-lng="{{ p.longitude|default_if_none:''|unlocalize }}">
+                                <i class="fas fa-edit"></i>
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-danger" title="Delete Province"
+                                    data-bs-toggle="modal" data-bs-target="#deleteProvinceModal"
+                                    data-action="{% url 'admin_delete_province' p.id %}"
+                                    data-name="{{ p.name }}"
+                                    data-approved="{{ p.approved_assessment_count }}"
+                                    data-total="{{ p.total_assessment_count }}"
+                                    data-municipalities="{{ p.municipality_count }}"
+                                    data-barangays="{{ p.barangay_count }}">
+                                <i class="fas fa-trash"></i>
+                            </button>
                         </td>
                     </tr>
                     {% empty %}
@@ -119,9 +145,137 @@
     </div>
 </div>
 
+<div class="modal fade" id="addProvinceModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+        <div class="modal-content">
+            <form method="POST" id="addProvinceForm" action="{% url 'admin_add_province' %}" enctype="multipart/form-data">
+                {% csrf_token %}
+                <div class="modal-header bg-success text-white">
+                    <h5 class="modal-title"><i class="fas fa-plus"></i> Add Province</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">Province name</label>
+                        <input type="text" name="name" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Boundary <span class="text-muted small">(draw on the map)</span></label>
+                        <div id="addProvinceBoundaryMap" class="location-boundary-map border"></div>
+                        <div class="d-flex flex-wrap gap-1 mt-2">
+                            <button type="button" class="btn btn-sm btn-outline-danger" id="addProvinceDrawBtn">
+                                <i class="fas fa-draw-polygon"></i> Draw Boundary
+                            </button>
+                            <button type="button" class="btn btn-sm btn-danger" id="addProvinceFinishBtn" disabled>
+                                <i class="fas fa-check"></i> Finish Boundary
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="addProvinceClearBtn">
+                                <i class="fas fa-eraser"></i> Clear Drawing
+                            </button>
+                        </div>
+                        <div class="form-text" id="addProvinceBoundaryStatus"></div>
+                        <div class="mt-2">
+                            <label class="form-label small mb-1">Or type coordinates <span class="text-muted">(latitude, longitude — one pair per line)</span></label>
+                            <textarea id="addProvinceCoords" class="form-control" rows="3" placeholder="latitude, longitude&#10;latitude, longitude"></textarea>
+                        </div>
+                        <input type="hidden" name="boundary_json" value="">
+                    </div>
+                    <div>
+                        <label class="form-label">Boundary file <span class="text-muted small">(optional GeoJSON)</span></label>
+                        <input type="file" name="geometry_file" class="form-control" accept=".geojson,.json,application/geo+json,application/json">
+                        <div class="form-text">Uploading a file replaces any boundary drawn on the map.</div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-success">Add Province</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="editProvinceModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+        <div class="modal-content">
+            <form method="POST" id="editProvinceForm" enctype="multipart/form-data">
+                {% csrf_token %}
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title"><i class="fas fa-edit"></i> Edit Province</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">Province name</label>
+                        <input type="text" name="name" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Boundary</label>
+                        <div id="editProvinceBoundaryMap" class="location-boundary-map border"></div>
+                        <div class="d-flex flex-wrap gap-1 mt-2">
+                            <button type="button" class="btn btn-sm btn-outline-danger" id="provinceDrawBtn">
+                                <i class="fas fa-draw-polygon"></i> Draw New Boundary
+                            </button>
+                            <button type="button" class="btn btn-sm btn-danger" id="provinceFinishBtn" disabled>
+                                <i class="fas fa-check"></i> Finish Boundary
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="provinceClearBtn">
+                                <i class="fas fa-eraser"></i> Clear Drawing
+                            </button>
+                        </div>
+                        <div class="form-text" id="provinceBoundaryStatus"></div>
+                        <div class="mt-2">
+                            <label class="form-label small mb-1">Or type coordinates <span class="text-muted">(latitude, longitude — one pair per line)</span></label>
+                            <textarea id="editProvinceCoords" class="form-control" rows="3" placeholder="latitude, longitude&#10;latitude, longitude"></textarea>
+                        </div>
+                        <input type="hidden" name="boundary_json" value="">
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label">Boundary file <span class="text-muted small">(optional GeoJSON)</span></label>
+                        <input type="file" name="geometry_file" class="form-control" accept=".geojson,.json,application/geo+json,application/json">
+                        <div class="form-text">Leave blank to keep the current boundary and coordinates. Uploading a file or drawing a boundary replaces the existing one.</div>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="boundary_clear" value="1" id="clearProvinceGeometry">
+                        <label class="form-check-label" for="clearProvinceGeometry">Remove existing boundary and coordinates when saving</label>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save Changes</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="deleteProvinceModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+        <div class="modal-content">
+            <form method="POST" id="deleteProvinceForm">
+                {% csrf_token %}
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title"><i class="fas fa-trash"></i> Delete Province</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Delete <strong id="deleteProvinceName"></strong>?</p>
+                    <div id="deleteProvinceWarning" class="alert alert-danger d-none mb-2"></div>
+                    <p id="deleteProvinceInfo" class="text-muted small mb-0"></p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-danger" id="deleteProvinceSubmit">Delete</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 {{ province_map_data|json_script:"provMapData" }}
 {{ barangay_map_data|json_script:"provBgyData" }}
 <script src="/static/vendor/leaflet/leaflet.js"></script>
+<script src="/static/js/location_boundary_editor.js"></script>
 <script>
 var provSearch = document.getElementById('provSearch');
 var statusFilter = document.getElementById('statusFilter');
@@ -379,7 +533,7 @@ statusFilter.addEventListener('change', function () { setStatus(this.value); });
 
 document.querySelectorAll('.prov-row').forEach(function (row) {
     row.addEventListener('click', function (e) {
-        if (e.target.closest('a')) return;
+        if (e.target.closest('a, button')) return;
         var id = row.getAttribute('data-id');
         var layer = provLayers[id];
         if (!layer || !provMap) return;
@@ -390,5 +544,89 @@ document.querySelectorAll('.prov-row').forEach(function (row) {
 });
 
 applyProvFilters();
+
+var editProvinceModal = document.getElementById('editProvinceModal');
+if (editProvinceModal) {
+    editProvinceModal.addEventListener('show.bs.modal', function (event) {
+        var btn = event.relatedTarget;
+        if (!btn) return;
+        var form = document.getElementById('editProvinceForm');
+        form.action = btn.getAttribute('data-action');
+        form.querySelector('[name="name"]').value = btn.getAttribute('data-name') || '';
+        form.querySelector('[name="geometry_file"]').value = '';
+        form.querySelector('[name="boundary_clear"]').checked = false;
+    });
+}
+
+var provinceBoundaryData = {};
+try {
+    JSON.parse(document.getElementById('provMapData').textContent).forEach(function (p) {
+        if (p.boundary) provinceBoundaryData[p.id] = p.boundary;
+    });
+} catch (e) {}
+initLocationBoundaryEditor({
+    modalId: 'editProvinceModal',
+    formId: 'editProvinceForm',
+    mapId: 'editProvinceBoundaryMap',
+    boundaryData: provinceBoundaryData,
+    drawBtnId: 'provinceDrawBtn',
+    finishBtnId: 'provinceFinishBtn',
+    clearBtnId: 'provinceClearBtn',
+    statusId: 'provinceBoundaryStatus',
+    clearCheckboxId: 'clearProvinceGeometry',
+    coordsInputId: 'editProvinceCoords'
+});
+
+initLocationBoundaryEditor({
+    modalId: 'addProvinceModal',
+    formId: 'addProvinceForm',
+    mapId: 'addProvinceBoundaryMap',
+    boundaryData: {},
+    drawBtnId: 'addProvinceDrawBtn',
+    finishBtnId: 'addProvinceFinishBtn',
+    clearBtnId: 'addProvinceClearBtn',
+    statusId: 'addProvinceBoundaryStatus',
+    coordsInputId: 'addProvinceCoords'
+});
+
+var addProvinceModal = document.getElementById('addProvinceModal');
+if (addProvinceModal) {
+    addProvinceModal.addEventListener('show.bs.modal', function () {
+        document.getElementById('addProvinceForm').reset();
+    });
+}
+
+var deleteProvinceModal = document.getElementById('deleteProvinceModal');
+if (deleteProvinceModal) {
+    deleteProvinceModal.addEventListener('show.bs.modal', function (event) {
+        var btn = event.relatedTarget;
+        if (!btn) return;
+        document.getElementById('deleteProvinceForm').action = btn.getAttribute('data-action');
+        document.getElementById('deleteProvinceName').textContent = btn.getAttribute('data-name') || '';
+        var approved = parseInt(btn.getAttribute('data-approved') || '0', 10);
+        var total = parseInt(btn.getAttribute('data-total') || '0', 10);
+        var municipalities = parseInt(btn.getAttribute('data-municipalities') || '0', 10);
+        var barangays = parseInt(btn.getAttribute('data-barangays') || '0', 10);
+        var warning = document.getElementById('deleteProvinceWarning');
+        var info = document.getElementById('deleteProvinceInfo');
+        var submit = document.getElementById('deleteProvinceSubmit');
+        if (approved > 0) {
+            warning.textContent = 'This province has ' + approved + ' approved assessment(s) and cannot be deleted.';
+            warning.classList.remove('d-none');
+            info.textContent = '';
+            submit.disabled = true;
+        } else {
+            warning.classList.add('d-none');
+            var parts = [];
+            if (municipalities > 0) parts.push(municipalities + ' municipality(ies)');
+            if (barangays > 0) parts.push(barangays + ' barangay(s)');
+            if (total > 0) parts.push(total + ' non-approved assessment(s)');
+            info.textContent = parts.length
+                ? 'This will also delete ' + parts.join(', ') + '.'
+                : 'No assessments are linked to this province.';
+            submit.disabled = false;
+        }
+    });
+}
 </script>
 {% endblock %}

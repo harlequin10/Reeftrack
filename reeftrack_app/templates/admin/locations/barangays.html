@@ -1,21 +1,80 @@
 {% extends 'admin/base_admin.html' %}
+{% load l10n %}
 
 {% block title %}{{ municipality.name }} - Locations - Admin - ReefTrack{% endblock %}
 
 {% block extra_head %}
 <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css" />
+<style>
+    .location-boundary-map { width: 100%; height: 260px; border-radius: .5rem; z-index: 0; }
+</style>
 {% endblock %}
 
 {% block content %}
 <div class="row mb-4">
-    <div class="col-12">
-        <h4 class="mb-0">
-            <a href="{% url 'admin_manage_municipalities' municipality.province_id %}" class="text-decoration-none text-muted">
-                <i class="fas fa-arrow-left"></i>
-            </a>
-            <i class="fas fa-map-pin"></i> {{ municipality.name }} — Barangays
-        </h4>
-        <small class="text-muted">Barangays are imported from PSA/PSGC — read-only. Reference coordinates can still be managed.</small>
+    <div class="col-12 d-flex flex-wrap justify-content-between align-items-start gap-3">
+        <div>
+            <h4 class="mb-0">
+                <a href="{% url 'admin_manage_municipalities' municipality.province_id %}" class="text-decoration-none text-muted">
+                    <i class="fas fa-arrow-left"></i>
+                </a>
+                <i class="fas fa-map-pin"></i> {{ municipality.name }} — Barangays
+            </h4>
+            <small class="text-muted">Add, edit, or move barangays. Renames and moves carry over to every assessment tied to them.</small>
+        </div>
+        <button class="btn btn-success flex-shrink-0" type="button" data-bs-toggle="modal" data-bs-target="#addBarangayModal">
+            <i class="fas fa-plus"></i> Add Barangay
+        </button>
+    </div>
+</div>
+
+<div class="modal fade" id="addBarangayModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+        <div class="modal-content">
+            <form method="POST" id="addBarangayForm" action="{% url 'admin_add_barangay' municipality.id %}" enctype="multipart/form-data">
+                {% csrf_token %}
+                <div class="modal-header bg-success text-white">
+                    <h5 class="modal-title"><i class="fas fa-plus"></i> Add Barangay</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">Barangay name</label>
+                        <input type="text" name="name" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Boundary <span class="text-muted small">(draw on the map)</span></label>
+                        <div id="addBarangayBoundaryMap" class="location-boundary-map border"></div>
+                        <div class="d-flex flex-wrap gap-1 mt-2">
+                            <button type="button" class="btn btn-sm btn-outline-danger" id="addBarangayDrawBtn">
+                                <i class="fas fa-draw-polygon"></i> Draw Boundary
+                            </button>
+                            <button type="button" class="btn btn-sm btn-danger" id="addBarangayFinishBtn" disabled>
+                                <i class="fas fa-check"></i> Finish Boundary
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="addBarangayClearBtn">
+                                <i class="fas fa-eraser"></i> Clear Drawing
+                            </button>
+                        </div>
+                        <div class="form-text" id="addBarangayBoundaryStatus"></div>
+                        <div class="mt-2">
+                            <label class="form-label small mb-1">Or type coordinates <span class="text-muted">(latitude, longitude — one pair per line)</span></label>
+                            <textarea id="addBarangayCoords" class="form-control" rows="3" placeholder="latitude, longitude&#10;latitude, longitude"></textarea>
+                        </div>
+                        <input type="hidden" name="boundary_json" value="">
+                    </div>
+                    <div>
+                        <label class="form-label">Boundary file <span class="text-muted small">(optional GeoJSON)</span></label>
+                        <input type="file" name="geometry_file" class="form-control" accept=".geojson,.json,application/geo+json,application/json">
+                        <div class="form-text">Uploading a file replaces any boundary drawn on the map.</div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-success">Add Barangay</button>
+                </div>
+            </form>
+        </div>
     </div>
 </div>
 
@@ -62,11 +121,35 @@
         </h2>
         <div id="brgy{{ b.id }}" class="accordion-collapse collapse" data-bs-parent="#barangayAccordion">
             <div class="accordion-body">
-                <div class="d-flex justify-content-end mb-2">
+                <div class="d-flex flex-wrap justify-content-end gap-1 mb-2">
                     <a class="btn btn-sm btn-outline-success" title="View on Map"
                             href="{% url 'admin_location_map' 'barangay' b.id %}">
                         <i class="fas fa-map"></i> View Map
                     </a>
+                    <button type="button" class="btn btn-sm btn-outline-primary" title="Edit Barangay"
+                            data-bs-toggle="modal" data-bs-target="#editBarangayModal"
+                            data-action="{% url 'admin_edit_barangay' b.id %}"
+                            data-id="{{ b.id }}"
+                            data-name="{{ b.name }}"
+                            data-lat="{{ b.latitude|default_if_none:''|unlocalize }}"
+                            data-lng="{{ b.longitude|default_if_none:''|unlocalize }}">
+                        <i class="fas fa-edit"></i> Edit
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-warning" title="Move to another municipality"
+                            data-bs-toggle="modal" data-bs-target="#moveBarangayModal"
+                            data-action="{% url 'admin_move_barangay' b.id %}"
+                            data-name="{{ b.name }}"
+                            data-count="{{ b.total_assessment_count }}">
+                        <i class="fas fa-arrows-alt"></i> Move
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-danger" title="Delete Barangay"
+                            data-bs-toggle="modal" data-bs-target="#deleteBarangayModal"
+                            data-action="{% url 'admin_delete_barangay' b.id %}"
+                            data-name="{{ b.name }}"
+                            data-approved="{{ b.approved_assessment_count }}"
+                            data-total="{{ b.total_assessment_count }}">
+                        <i class="fas fa-trash"></i> Delete
+                    </button>
                 </div>
 
                 <div class="d-flex justify-content-between align-items-center mb-2">
@@ -157,7 +240,7 @@
 {% with b=item.barangay coords=item.coords %}
 <!-- Add Reference Modal -->
 <div class="modal fade" id="addRef{{ b.id }}" tabindex="-1">
-    <div class="modal-dialog modal-lg">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
         <div class="modal-content">
             <form method="POST">
                 {% csrf_token %}
@@ -213,7 +296,7 @@
 {% for t in coords %}
 {% if t.source != 'assessment' %}
 <div class="modal fade" id="editRef{{ t.id }}" tabindex="-1">
-    <div class="modal-dialog modal-lg">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
         <div class="modal-content">
             <form method="POST">
                 {% csrf_token %}
@@ -265,7 +348,7 @@
 </div>
 
 <div class="modal fade" id="deleteRef{{ t.id }}" tabindex="-1">
-    <div class="modal-dialog">
+    <div class="modal-dialog modal-dialog-scrollable">
         <div class="modal-content">
             <form method="POST">
                 {% csrf_token %}
@@ -299,9 +382,120 @@
 {% endwith %}
 {% endfor %}
 
+<div class="modal fade" id="editBarangayModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+        <div class="modal-content">
+            <form method="POST" id="editBarangayForm" enctype="multipart/form-data">
+                {% csrf_token %}
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title"><i class="fas fa-edit"></i> Edit Barangay</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">Barangay name</label>
+                        <input type="text" name="name" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Boundary</label>
+                        <div id="editBarangayBoundaryMap" class="location-boundary-map border"></div>
+                        <div class="d-flex flex-wrap gap-1 mt-2">
+                            <button type="button" class="btn btn-sm btn-outline-danger" id="barangayDrawBtn">
+                                <i class="fas fa-draw-polygon"></i> Draw New Boundary
+                            </button>
+                            <button type="button" class="btn btn-sm btn-danger" id="barangayFinishBtn" disabled>
+                                <i class="fas fa-check"></i> Finish Boundary
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="barangayClearBtn">
+                                <i class="fas fa-eraser"></i> Clear Drawing
+                            </button>
+                        </div>
+                        <div class="form-text" id="barangayBoundaryStatus"></div>
+                        <div class="mt-2">
+                            <label class="form-label small mb-1">Or type coordinates <span class="text-muted">(latitude, longitude — one pair per line)</span></label>
+                            <textarea id="editBarangayCoords" class="form-control" rows="3" placeholder="latitude, longitude&#10;latitude, longitude"></textarea>
+                        </div>
+                        <input type="hidden" name="boundary_json" value="">
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label">Boundary file <span class="text-muted small">(optional GeoJSON)</span></label>
+                        <input type="file" name="geometry_file" class="form-control" accept=".geojson,.json,application/geo+json,application/json">
+                        <div class="form-text">Leave blank to keep the current boundary and coordinates. Uploading a file or drawing a boundary replaces the existing one.</div>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="boundary_clear" value="1" id="clearBarangayGeometry">
+                        <label class="form-check-label" for="clearBarangayGeometry">Remove existing boundary and coordinates when saving</label>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save Changes</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="moveBarangayModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+        <div class="modal-content">
+            <form method="POST" id="moveBarangayForm">
+                {% csrf_token %}
+                <div class="modal-header bg-warning">
+                    <h5 class="modal-title"><i class="fas fa-arrows-alt"></i> Move Barangay</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-3">
+                        Move <strong id="moveBarangayName"></strong> to another municipality.
+                        <span class="text-muted"><span id="moveBarangayCount">0</span> assessment(s) will follow.</span>
+                    </p>
+                    <label class="form-label">New municipality</label>
+                    <select name="new_municipality_id" class="form-select" required>
+                        <option value="">Select a municipality...</option>
+                        {% for m in all_municipalities %}
+                        {% if m.id != municipality.id %}
+                        <option value="{{ m.id }}">{{ m.name }} — {{ m.province.name }}</option>
+                        {% endif %}
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-warning">Move Barangay</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="deleteBarangayModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+        <div class="modal-content">
+            <form method="POST" id="deleteBarangayForm">
+                {% csrf_token %}
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title"><i class="fas fa-trash"></i> Delete Barangay</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Delete <strong id="deleteBarangayName"></strong>?</p>
+                    <div id="deleteBarangayWarning" class="alert alert-danger d-none mb-2"></div>
+                    <p id="deleteBarangayInfo" class="text-muted small mb-0"></p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-danger" id="deleteBarangaySubmit">Delete</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 {{ transect_data_json|json_script:"transect-data" }}
 {{ barangay_boundaries_json|json_script:"brgy-boundaries" }}
 <script src="/static/vendor/leaflet/leaflet.js"></script>
+<script src="/static/js/location_boundary_editor.js"></script>
 <script>
 var transectData = JSON.parse(document.getElementById('transect-data').textContent);
 var brgyBoundaries = JSON.parse(document.getElementById('brgy-boundaries').textContent);
@@ -404,6 +598,76 @@ function applyBrgyFilters() {
 
 brgySearch.addEventListener('input', applyBrgyFilters);
 brgyStatusFilter.addEventListener('change', applyBrgyFilters);
+
+var editBarangayModal = document.getElementById('editBarangayModal');
+if (editBarangayModal) {
+    editBarangayModal.addEventListener('show.bs.modal', function (event) {
+        var btn = event.relatedTarget;
+        if (!btn) return;
+        var form = document.getElementById('editBarangayForm');
+        form.action = btn.getAttribute('data-action');
+        form.querySelector('[name="name"]').value = btn.getAttribute('data-name') || '';
+        form.querySelector('[name="geometry_file"]').value = '';
+        form.querySelector('[name="boundary_clear"]').checked = false;
+    });
+}
+
+var barangayBoundaryData = {};
+try {
+    barangayBoundaryData = JSON.parse(document.getElementById('brgy-boundaries').textContent);
+} catch (e) {}
+initLocationBoundaryEditor({
+    modalId: 'editBarangayModal',
+    formId: 'editBarangayForm',
+    mapId: 'editBarangayBoundaryMap',
+    boundaryData: barangayBoundaryData,
+    drawBtnId: 'barangayDrawBtn',
+    finishBtnId: 'barangayFinishBtn',
+    clearBtnId: 'barangayClearBtn',
+    statusId: 'barangayBoundaryStatus',
+    clearCheckboxId: 'clearBarangayGeometry',
+    coordsInputId: 'editBarangayCoords'
+});
+
+var moveBarangayModal = document.getElementById('moveBarangayModal');
+if (moveBarangayModal) {
+    moveBarangayModal.addEventListener('show.bs.modal', function (event) {
+        var btn = event.relatedTarget;
+        if (!btn) return;
+        var form = document.getElementById('moveBarangayForm');
+        form.action = btn.getAttribute('data-action');
+        document.getElementById('moveBarangayName').textContent = btn.getAttribute('data-name') || '';
+        document.getElementById('moveBarangayCount').textContent = btn.getAttribute('data-count') || '0';
+        form.querySelector('[name="new_municipality_id"]').value = '';
+    });
+}
+
+var deleteBarangayModal = document.getElementById('deleteBarangayModal');
+if (deleteBarangayModal) {
+    deleteBarangayModal.addEventListener('show.bs.modal', function (event) {
+        var btn = event.relatedTarget;
+        if (!btn) return;
+        document.getElementById('deleteBarangayForm').action = btn.getAttribute('data-action');
+        document.getElementById('deleteBarangayName').textContent = btn.getAttribute('data-name') || '';
+        var approved = parseInt(btn.getAttribute('data-approved') || '0', 10);
+        var total = parseInt(btn.getAttribute('data-total') || '0', 10);
+        var warning = document.getElementById('deleteBarangayWarning');
+        var info = document.getElementById('deleteBarangayInfo');
+        var submit = document.getElementById('deleteBarangaySubmit');
+        if (approved > 0) {
+            warning.textContent = 'This barangay has ' + approved + ' approved assessment(s) and cannot be deleted.';
+            warning.classList.remove('d-none');
+            info.textContent = '';
+            submit.disabled = true;
+        } else {
+            warning.classList.add('d-none');
+            info.textContent = total > 0
+                ? total + ' non-approved assessment(s) under this barangay will also be deleted.'
+                : 'No assessments are linked to this barangay.';
+            submit.disabled = false;
+        }
+    });
+}
 </script>
 
 {% else %}
@@ -414,5 +678,29 @@ brgyStatusFilter.addEventListener('change', applyBrgyFilters);
         <p class="text-muted">No location data for this municipality.</p>
     </div>
 </div>
+<script src="/static/vendor/leaflet/leaflet.js"></script>
+<script src="/static/js/location_boundary_editor.js"></script>
 {% endif %}
+
+<script>
+if (window.initLocationBoundaryEditor) {
+    initLocationBoundaryEditor({
+        modalId: 'addBarangayModal',
+        formId: 'addBarangayForm',
+        mapId: 'addBarangayBoundaryMap',
+        boundaryData: {},
+        drawBtnId: 'addBarangayDrawBtn',
+        finishBtnId: 'addBarangayFinishBtn',
+        clearBtnId: 'addBarangayClearBtn',
+        statusId: 'addBarangayBoundaryStatus',
+        coordsInputId: 'addBarangayCoords'
+    });
+    var addBarangayModal = document.getElementById('addBarangayModal');
+    if (addBarangayModal) {
+        addBarangayModal.addEventListener('show.bs.modal', function () {
+            document.getElementById('addBarangayForm').reset();
+        });
+    }
+}
+</script>
 {% endblock %}

@@ -255,6 +255,26 @@ form textarea:focus {
 }
 .form-label, label { color: var(--rt-navy); font-weight: 500; }
 
+/* ---------- Scrollable modals that wrap their content in a <form> ----------
+   Bootstrap expects header/body/footer to be direct children of .modal-content
+   for .modal-dialog-scrollable to work. When a form wraps them, make the form
+   a flex column so the body scrolls while the header/footer stay visible. */
+.modal-dialog-scrollable .modal-content > form {
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  min-height: 0;
+}
+.modal-dialog-scrollable .modal-content > form > .modal-header,
+.modal-dialog-scrollable .modal-content > form > .modal-footer {
+  flex: 0 0 auto;
+}
+.modal-dialog-scrollable .modal-content > form > .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 /* ---------- Alerts ---------- */
 .alert-danger { background: #FCEAE5 !important; border-color: var(--rt-coral) !important; color: var(--rt-coral-dark) !important; }
 .alert-success { background: #E2F5EC !important; border-color: var(--rt-seafoam-dark) !important; color: var(--rt-success-dark) !important; }
@@ -832,6 +852,16 @@ button.rt-action-btn-delete:hover {
 
   /* Bubble animation fewer on mobile */
   .rt-bubble:nth-child(n+5) { display: none; }
+
+  /* Location pages: shorter maps and touch-friendly modals */
+  .location-boundary-map { height: 210px !important; }
+  #provMap { height: 300px !important; }
+  #locMap { height: 60vh !important; min-height: 320px !important; }
+  .modal-dialog { margin: 0.5rem; }
+  .modal-dialog-scrollable .modal-body { padding: 0.85rem; }
+  .modal-footer { flex-wrap: wrap; gap: 0.5rem; }
+  .modal-footer > * { flex: 1 1 auto; margin: 0 !important; }
+  .accordion-body .d-flex.justify-content-end > .btn { flex: 1 1 auto; }
 }
 
 /* Tablets */

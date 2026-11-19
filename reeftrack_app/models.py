@@ -197,6 +197,36 @@ class Species(models.Model):
         super().save(*args, **kwargs)
 
 
+class SpeciesAlias(models.Model):
+    """Former name of a Species.
+
+    Assessments store the coral life form name in their uploaded Excel files.
+    When an admin renames a Species, pending uploads still contain the old
+    name. Aliases let approval resolve that old name back to the same Species
+    instead of creating a duplicate row.
+    """
+
+    species = models.ForeignKey(
+        Species, on_delete=models.CASCADE, related_name='aliases'
+    )
+    sub_category = models.CharField(max_length=200)
+    major_category = models.CharField(max_length=200)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def save(self, *args, **kwargs):
+        self.sub_category = self.sub_category.strip().upper()
+        self.major_category = self.major_category.strip().upper()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.sub_category} ({self.major_category}) -> {self.species}"
+
+    class Meta:
+        verbose_name_plural = 'Species aliases'
+        unique_together = ['sub_category', 'major_category']
+        ordering = ['major_category', 'sub_category']
+
+
 # ==================== ASSESSMENT MODELS ====================
 
 class Assessment(models.Model):

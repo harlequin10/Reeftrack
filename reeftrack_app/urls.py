@@ -111,6 +111,7 @@ urlpatterns = [
     path('manage/coral-life-forms/add-family/', views.admin_add_family, name='admin_add_family'),
     path('manage/coral-life-forms/family/', views.admin_manage_family_species, name='admin_manage_family_species'),
     path('manage/coral-life-forms/family/<str:family_name>/add/', views.admin_add_species, name='admin_add_species_in_family'),
+    path('manage/coral-life-forms/family/<str:family_name>/edit/', views.admin_edit_family, name='admin_edit_family'),
     path('manage/coral-life-forms/<int:species_id>/edit/', views.admin_edit_species, name='admin_edit_species'),
     path('manage/coral-life-forms/<int:species_id>/delete/', views.admin_delete_species, name='admin_delete_species'),
     path('manage/coral-life-forms/family/<str:family_name>/delete/', views.admin_delete_family, name='admin_delete_family'),

@@ -1,17 +1,30 @@
 {% extends 'admin/base_admin.html' %}
+{% load l10n %}
 
 {% block title %}{{ province.name }} - Locations - Admin - ReefTrack{% endblock %}
 
+{% block extra_head %}
+<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css" />
+<style>
+    .location-boundary-map { width: 100%; height: 260px; border-radius: .5rem; z-index: 0; }
+</style>
+{% endblock %}
+
 {% block content %}
 <div class="row mb-4">
-    <div class="col-12">
-        <h4 class="mb-0">
-            <a href="{% url 'admin_manage_locations' %}" class="text-decoration-none text-muted">
-                <i class="fas fa-arrow-left"></i>
-            </a>
-            <i class="fas fa-map-marker-alt"></i> {{ province.name }} — Municipalities
-        </h4>
-        <small class="text-muted">Imported from PSA/PSGC — read-only.</small>
+    <div class="col-12 d-flex flex-wrap justify-content-between align-items-start gap-3">
+        <div>
+            <h4 class="mb-0">
+                <a href="{% url 'admin_manage_locations' %}" class="text-decoration-none text-muted">
+                    <i class="fas fa-arrow-left"></i>
+                </a>
+                <i class="fas fa-map-marker-alt"></i> {{ province.name }} — Municipalities
+            </h4>
+            <small class="text-muted">Add, edit, or move municipalities. Renames and moves carry over to every assessment tied to them.</small>
+        </div>
+        <button class="btn btn-success flex-shrink-0" type="button" data-bs-toggle="modal" data-bs-target="#addMunicipalityModal">
+            <i class="fas fa-plus"></i> Add Municipality
+        </button>
     </div>
 </div>
 
@@ -72,6 +85,31 @@
                             <a href="{% url 'admin_manage_barangays' m.id %}" class="btn btn-sm btn-outline-info" title="View Barangays">
                                 <i class="fas fa-map-pin"></i>
                             </a>
+                            <button type="button" class="btn btn-sm btn-outline-primary" title="Edit Municipality"
+                                    data-bs-toggle="modal" data-bs-target="#editMunicipalityModal"
+                                    data-action="{% url 'admin_edit_municipality' m.id %}"
+                                    data-id="{{ m.id }}"
+                                    data-name="{{ m.name }}"
+                                    data-lat="{{ m.latitude|default_if_none:''|unlocalize }}"
+                                    data-lng="{{ m.longitude|default_if_none:''|unlocalize }}">
+                                <i class="fas fa-edit"></i>
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-warning" title="Move to another province"
+                                    data-bs-toggle="modal" data-bs-target="#moveMunicipalityModal"
+                                    data-action="{% url 'admin_move_municipality' m.id %}"
+                                    data-name="{{ m.name }}"
+                                    data-count="{{ m.total_assessment_count }}">
+                                <i class="fas fa-arrows-alt"></i>
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-danger" title="Delete Municipality"
+                                    data-bs-toggle="modal" data-bs-target="#deleteMunicipalityModal"
+                                    data-action="{% url 'admin_delete_municipality' m.id %}"
+                                    data-name="{{ m.name }}"
+                                    data-approved="{{ m.approved_assessment_count }}"
+                                    data-total="{{ m.total_assessment_count }}"
+                                    data-barangays="{{ m.barangay_count }}">
+                                <i class="fas fa-trash"></i>
+                            </button>
                         </td>
                     </tr>
                     {% empty %}
@@ -95,6 +133,169 @@
     </div>
 </div>
 
+<div class="modal fade" id="addMunicipalityModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+        <div class="modal-content">
+            <form method="POST" id="addMunicipalityForm" action="{% url 'admin_add_municipality' province.id %}" enctype="multipart/form-data">
+                {% csrf_token %}
+                <div class="modal-header bg-success text-white">
+                    <h5 class="modal-title"><i class="fas fa-plus"></i> Add Municipality</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">Municipality name</label>
+                        <input type="text" name="name" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Boundary <span class="text-muted small">(draw on the map)</span></label>
+                        <div id="addMunicipalityBoundaryMap" class="location-boundary-map border"></div>
+                        <div class="d-flex flex-wrap gap-1 mt-2">
+                            <button type="button" class="btn btn-sm btn-outline-danger" id="addMunicipalityDrawBtn">
+                                <i class="fas fa-draw-polygon"></i> Draw Boundary
+                            </button>
+                            <button type="button" class="btn btn-sm btn-danger" id="addMunicipalityFinishBtn" disabled>
+                                <i class="fas fa-check"></i> Finish Boundary
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="addMunicipalityClearBtn">
+                                <i class="fas fa-eraser"></i> Clear Drawing
+                            </button>
+                        </div>
+                        <div class="form-text" id="addMunicipalityBoundaryStatus"></div>
+                        <div class="mt-2">
+                            <label class="form-label small mb-1">Or type coordinates <span class="text-muted">(latitude, longitude — one pair per line)</span></label>
+                            <textarea id="addMunicipalityCoords" class="form-control" rows="3" placeholder="latitude, longitude&#10;latitude, longitude"></textarea>
+                        </div>
+                        <input type="hidden" name="boundary_json" value="">
+                    </div>
+                    <div>
+                        <label class="form-label">Boundary file <span class="text-muted small">(optional GeoJSON)</span></label>
+                        <input type="file" name="geometry_file" class="form-control" accept=".geojson,.json,application/geo+json,application/json">
+                        <div class="form-text">Uploading a file replaces any boundary drawn on the map.</div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-success">Add Municipality</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="editMunicipalityModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+        <div class="modal-content">
+            <form method="POST" id="editMunicipalityForm" enctype="multipart/form-data">
+                {% csrf_token %}
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title"><i class="fas fa-edit"></i> Edit Municipality</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">Municipality name</label>
+                        <input type="text" name="name" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Boundary</label>
+                        <div id="editMunicipalityBoundaryMap" class="location-boundary-map border"></div>
+                        <div class="d-flex flex-wrap gap-1 mt-2">
+                            <button type="button" class="btn btn-sm btn-outline-danger" id="municipalityDrawBtn">
+                                <i class="fas fa-draw-polygon"></i> Draw New Boundary
+                            </button>
+                            <button type="button" class="btn btn-sm btn-danger" id="municipalityFinishBtn" disabled>
+                                <i class="fas fa-check"></i> Finish Boundary
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="municipalityClearBtn">
+                                <i class="fas fa-eraser"></i> Clear Drawing
+                            </button>
+                        </div>
+                        <div class="form-text" id="municipalityBoundaryStatus"></div>
+                        <div class="mt-2">
+                            <label class="form-label small mb-1">Or type coordinates <span class="text-muted">(latitude, longitude — one pair per line)</span></label>
+                            <textarea id="editMunicipalityCoords" class="form-control" rows="3" placeholder="latitude, longitude&#10;latitude, longitude"></textarea>
+                        </div>
+                        <input type="hidden" name="boundary_json" value="">
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label">Boundary file <span class="text-muted small">(optional GeoJSON)</span></label>
+                        <input type="file" name="geometry_file" class="form-control" accept=".geojson,.json,application/geo+json,application/json">
+                        <div class="form-text">Leave blank to keep the current boundary and coordinates. Uploading a file or drawing a boundary replaces the existing one.</div>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="boundary_clear" value="1" id="clearMunicipalityGeometry">
+                        <label class="form-check-label" for="clearMunicipalityGeometry">Remove existing boundary and coordinates when saving</label>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save Changes</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="moveMunicipalityModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+        <div class="modal-content">
+            <form method="POST" id="moveMunicipalityForm">
+                {% csrf_token %}
+                <div class="modal-header bg-warning">
+                    <h5 class="modal-title"><i class="fas fa-arrows-alt"></i> Move Municipality</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-3">
+                        Move <strong id="moveMunicipalityName"></strong> to another province.
+                        <span class="text-muted"><span id="moveMunicipalityCount">0</span> assessment(s) will follow.</span>
+                    </p>
+                    <label class="form-label">New province</label>
+                    <select name="new_province_id" class="form-select" required>
+                        <option value="">Select a province...</option>
+                        {% for p in all_provinces %}
+                        {% if p.id != province.id %}
+                        <option value="{{ p.id }}">{{ p.name }}</option>
+                        {% endif %}
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-warning">Move Municipality</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="deleteMunicipalityModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+        <div class="modal-content">
+            <form method="POST" id="deleteMunicipalityForm">
+                {% csrf_token %}
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title"><i class="fas fa-trash"></i> Delete Municipality</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Delete <strong id="deleteMunicipalityName"></strong>?</p>
+                    <div id="deleteMunicipalityWarning" class="alert alert-danger d-none mb-2"></div>
+                    <p id="deleteMunicipalityInfo" class="text-muted small mb-0"></p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-danger" id="deleteMunicipalitySubmit">Delete</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+{{ municipality_boundaries_json|json_script:"muni-boundaries" }}
+<script src="/static/vendor/leaflet/leaflet.js"></script>
+<script src="/static/js/location_boundary_editor.js"></script>
 <script>
 var muniSearch = document.getElementById('muniSearch');
 var muniStatusFilter = document.getElementById('muniStatusFilter');
@@ -123,5 +324,98 @@ function applyMuniFilters() {
 muniSearch.addEventListener('input', applyMuniFilters);
 muniStatusFilter.addEventListener('change', applyMuniFilters);
 applyMuniFilters();
+
+var editMunicipalityModal = document.getElementById('editMunicipalityModal');
+if (editMunicipalityModal) {
+    editMunicipalityModal.addEventListener('show.bs.modal', function (event) {
+        var btn = event.relatedTarget;
+        if (!btn) return;
+        var form = document.getElementById('editMunicipalityForm');
+        form.action = btn.getAttribute('data-action');
+        form.querySelector('[name="name"]').value = btn.getAttribute('data-name') || '';
+        form.querySelector('[name="geometry_file"]').value = '';
+        form.querySelector('[name="boundary_clear"]').checked = false;
+    });
+}
+
+var municipalityBoundaryData = {};
+try {
+    municipalityBoundaryData = JSON.parse(document.getElementById('muni-boundaries').textContent);
+} catch (e) {}
+initLocationBoundaryEditor({
+    modalId: 'editMunicipalityModal',
+    formId: 'editMunicipalityForm',
+    mapId: 'editMunicipalityBoundaryMap',
+    boundaryData: municipalityBoundaryData,
+    drawBtnId: 'municipalityDrawBtn',
+    finishBtnId: 'municipalityFinishBtn',
+    clearBtnId: 'municipalityClearBtn',
+    statusId: 'municipalityBoundaryStatus',
+    clearCheckboxId: 'clearMunicipalityGeometry',
+    coordsInputId: 'editMunicipalityCoords'
+});
+
+initLocationBoundaryEditor({
+    modalId: 'addMunicipalityModal',
+    formId: 'addMunicipalityForm',
+    mapId: 'addMunicipalityBoundaryMap',
+    boundaryData: {},
+    drawBtnId: 'addMunicipalityDrawBtn',
+    finishBtnId: 'addMunicipalityFinishBtn',
+    clearBtnId: 'addMunicipalityClearBtn',
+    statusId: 'addMunicipalityBoundaryStatus',
+    coordsInputId: 'addMunicipalityCoords'
+});
+
+var addMunicipalityModal = document.getElementById('addMunicipalityModal');
+if (addMunicipalityModal) {
+    addMunicipalityModal.addEventListener('show.bs.modal', function () {
+        document.getElementById('addMunicipalityForm').reset();
+    });
+}
+
+var moveMunicipalityModal = document.getElementById('moveMunicipalityModal');
+if (moveMunicipalityModal) {
+    moveMunicipalityModal.addEventListener('show.bs.modal', function (event) {
+        var btn = event.relatedTarget;
+        if (!btn) return;
+        var form = document.getElementById('moveMunicipalityForm');
+        form.action = btn.getAttribute('data-action');
+        document.getElementById('moveMunicipalityName').textContent = btn.getAttribute('data-name') || '';
+        document.getElementById('moveMunicipalityCount').textContent = btn.getAttribute('data-count') || '0';
+        form.querySelector('[name="new_province_id"]').value = '';
+    });
+}
+
+var deleteMunicipalityModal = document.getElementById('deleteMunicipalityModal');
+if (deleteMunicipalityModal) {
+    deleteMunicipalityModal.addEventListener('show.bs.modal', function (event) {
+        var btn = event.relatedTarget;
+        if (!btn) return;
+        document.getElementById('deleteMunicipalityForm').action = btn.getAttribute('data-action');
+        document.getElementById('deleteMunicipalityName').textContent = btn.getAttribute('data-name') || '';
+        var approved = parseInt(btn.getAttribute('data-approved') || '0', 10);
+        var total = parseInt(btn.getAttribute('data-total') || '0', 10);
+        var barangays = parseInt(btn.getAttribute('data-barangays') || '0', 10);
+        var warning = document.getElementById('deleteMunicipalityWarning');
+        var info = document.getElementById('deleteMunicipalityInfo');
+        var submit = document.getElementById('deleteMunicipalitySubmit');
+        if (approved > 0) {
+            warning.textContent = 'This municipality has ' + approved + ' approved assessment(s) and cannot be deleted.';
+            warning.classList.remove('d-none');
+            info.textContent = '';
+            submit.disabled = true;
+        } else {
+            warning.classList.add('d-none');
+            var parts = [];
+            if (barangays > 0) parts.push(barangays + ' barangay(s)');
+            if (total > 0) parts.push(total + ' non-approved assessment(s)');
+            info.textContent = parts.length
+                ? 'This will also delete ' + parts.join(', ') + '.'
+                : 'No assessments are linked to this municipality.';
+            submit.disabled = false;
+        }
+    });
+}
 </script>
 {% endblock %}

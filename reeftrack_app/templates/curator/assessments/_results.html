@@ -11,14 +11,23 @@
     {% endif %}
 
     <div class="am-info-bar">
-        <span>Showing <strong>{{ assessments|length }}</strong> assessment{{ assessments|length|pluralize }}</span>
+        <span>Showing <strong>{{ assessments|length }}</strong> of <strong>{{ total_count }}</strong> assessment{{ total_count|pluralize }}</span>
+        <div class="am-per-page">
+            <label for="perPageSelect">Show</label>
+            <select id="perPageSelect" onchange="changePerPage(this.value)">
+                {% for opt in per_page_options %}
+                <option value="{{ opt }}" {% if per_page == opt %}selected{% endif %}>{{ opt }}</option>
+                {% endfor %}
+            </select>
+            <span>per page</span>
+        </div>
     </div>
 
     <div class="am-table-card">
         <table class="am-tbl" id="assessTable">
             <thead>
                 <tr>
-                    {% with base="status="|add:status_filter|add:"&search="|add:search_query|add:"&province="|add:province_filter|add:"&municipality="|add:municipality_filter|add:"&date_from="|add:date_from|add:"&date_to="|add:date_to %}
+                    {% with base="status="|add:status_filter|add:"&search="|add:search_query|add:"&province="|add:province_filter|add:"&municipality="|add:municipality_filter|add:"&date_from="|add:date_from|add:"&date_to="|add:date_to|add:"&per_page="|add:per_page_str %}
                     <th><a href="?sort={% if sort_by == 'barangay' %}-barangay{% else %}barangay{% endif %}&{{ base }}" class="am-sort {% if sort_by == 'barangay' or sort_by == '-barangay' %}on{% endif %}">Location <i class="fas fa-sort si"></i></a></th>
                     <th><a href="?sort={% if sort_by == 'assessment_date' %}-assessment_date{% else %}assessment_date{% endif %}&{{ base }}" class="am-sort {% if sort_by == 'assessment_date' or sort_by == '-assessment_date' %}on{% endif %}">Date <i class="fas fa-sort si"></i></a></th>
                     <th><a href="?sort={% if sort_by == 'uploaded_by' %}-uploaded_by{% else %}uploaded_by{% endif %}&{{ base }}" class="am-sort {% if sort_by == 'uploaded_by' or sort_by == '-uploaded_by' %}on{% endif %}">Uploaded By <i class="fas fa-sort si"></i></a></th>
@@ -102,7 +111,7 @@
     <!-- Pagination -->
     {% if page_obj.paginator.num_pages > 1 %}
     <div class="am-pagination">
-        {% with pl="status="|add:status_filter|add:"&search="|add:search_query|add:"&province="|add:province_filter|add:"&municipality="|add:municipality_filter|add:"&date_from="|add:date_from|add:"&date_to="|add:date_to|add:"&sort="|add:sort_by %}
+        {% with pl="status="|add:status_filter|add:"&search="|add:search_query|add:"&province="|add:province_filter|add:"&municipality="|add:municipality_filter|add:"&date_from="|add:date_from|add:"&date_to="|add:date_to|add:"&per_page="|add:per_page_str|add:"&sort="|add:sort_by %}
         {% if page_obj.has_previous %}
         <a class="am-page-btn am-page" href="?{{ pl }}&page={{ page_obj.previous_page_number }}"><i class="fas fa-chevron-left"></i></a>
         {% else %}

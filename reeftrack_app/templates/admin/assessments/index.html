@@ -91,6 +91,9 @@
     .am-info-bar{display:flex;align-items:center;justify-content:space-between;margin-bottom:.85rem;}
     .am-info-bar span{font-size:.82rem;color:#64748b;}
     .am-info-bar strong{color:var(--rt-navy);font-weight:700;}
+    .am-per-page{display:flex;align-items:center;gap:.4rem;font-size:.82rem;color:#64748b;}
+    .am-per-page select{padding:.32rem .5rem;border:1px solid #e2e8f0;border-radius:8px;background:#fff;color:#334155;font-size:.82rem;font-weight:600;cursor:pointer;outline:none;}
+    .am-per-page select:focus{border-color:#0ea5e9;box-shadow:0 0 0 3px rgba(14,165,233,.08);}
 
     .am-table-card{background:#fff;border-radius:12px;border:1px solid #e5e7eb;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.04);}
     .am-tbl{width:100%;border-collapse:collapse;}
@@ -213,25 +216,26 @@
     </div>
 
     <div class="am-stats">
-        <a href="?status=&sort={{ sort_by }}&search={{ search_query }}&municipality={{ municipality_filter }}&province={{ province_filter }}&date_from={{ date_from }}&date_to={{ date_to }}" class="am-stat-link am-stat {% if not status_filter %}active{% endif %}" data-status="" style="background:linear-gradient(135deg,#475569,#334155);text-decoration:none;color:#fff;">
+        <a href="?status=&sort={{ sort_by }}&search={{ search_query }}&municipality={{ municipality_filter }}&province={{ province_filter }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ per_page }}" class="am-stat-link am-stat {% if not status_filter %}active{% endif %}" data-status="" style="background:linear-gradient(135deg,#475569,#334155);text-decoration:none;color:#fff;">
             <div class="am-stat-top"><div class="am-stat-val">{{ stats.total }}</div><div class="am-stat-icon"><i class="fas fa-layer-group"></i></div></div>
             <div class="am-stat-lbl">Total Assessments</div>
         </a>
-        <a href="?status=submitted&sort={{ sort_by }}&search={{ search_query }}&municipality={{ municipality_filter }}&province={{ province_filter }}&date_from={{ date_from }}&date_to={{ date_to }}" class="am-stat-link am-stat {% if status_filter == 'submitted' %}active{% endif %}" data-status="submitted" style="background:linear-gradient(135deg,#f59e0b,#d97706);text-decoration:none;color:#fff;">
+        <a href="?status=submitted&sort={{ sort_by }}&search={{ search_query }}&municipality={{ municipality_filter }}&province={{ province_filter }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ per_page }}" class="am-stat-link am-stat {% if status_filter == 'submitted' %}active{% endif %}" data-status="submitted" style="background:linear-gradient(135deg,#f59e0b,#d97706);text-decoration:none;color:#fff;">
             <div class="am-stat-top"><div class="am-stat-val">{{ stats.submitted }}</div><div class="am-stat-icon"><i class="fas fa-clock"></i></div></div>
             <div class="am-stat-lbl">Pending Review</div>
         </a>
-        <a href="?status=approved&sort={{ sort_by }}&search={{ search_query }}&municipality={{ municipality_filter }}&province={{ province_filter }}&date_from={{ date_from }}&date_to={{ date_to }}" class="am-stat-link am-stat {% if status_filter == 'approved' %}active{% endif %}" data-status="approved" style="background:linear-gradient(135deg,#22c55e,#16a34a);text-decoration:none;color:#fff;">
+        <a href="?status=approved&sort={{ sort_by }}&search={{ search_query }}&municipality={{ municipality_filter }}&province={{ province_filter }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ per_page }}" class="am-stat-link am-stat {% if status_filter == 'approved' %}active{% endif %}" data-status="approved" style="background:linear-gradient(135deg,#22c55e,#16a34a);text-decoration:none;color:#fff;">
             <div class="am-stat-top"><div class="am-stat-val">{{ stats.approved }}</div><div class="am-stat-icon"><i class="fas fa-check-double"></i></div></div>
             <div class="am-stat-lbl">Approved</div>
         </a>
-        <a href="?status=rejected&sort={{ sort_by }}&search={{ search_query }}&municipality={{ municipality_filter }}&province={{ province_filter }}&date_from={{ date_from }}&date_to={{ date_to }}" class="am-stat-link am-stat {% if status_filter == 'rejected' %}active{% endif %}" data-status="rejected" style="background:linear-gradient(135deg,#ef4444,#dc2626);text-decoration:none;color:#fff;">
+        <a href="?status=rejected&sort={{ sort_by }}&search={{ search_query }}&municipality={{ municipality_filter }}&province={{ province_filter }}&date_from={{ date_from }}&date_to={{ date_to }}&per_page={{ per_page }}" class="am-stat-link am-stat {% if status_filter == 'rejected' %}active{% endif %}" data-status="rejected" style="background:linear-gradient(135deg,#ef4444,#dc2626);text-decoration:none;color:#fff;">
             <div class="am-stat-top"><div class="am-stat-val">{{ stats.rejected }}</div><div class="am-stat-icon"><i class="fas fa-times-circle"></i></div></div>
             <div class="am-stat-lbl">Rejected</div>
         </a>
     </div>
 
     <form method="GET" id="filterForm">
+        <input type="hidden" name="per_page" value="{{ per_page }}">
         <div class="am-toolbar">
             <div class="am-toolbar-row">
                 <div class="am-search">
@@ -430,6 +434,14 @@
             .then(function(html){var c=document.getElementById('resultsContainer');if(c){c.innerHTML=html;bindBulk();var pg=c.querySelector('.am-pagination,.um-pagination');if(pg){pg.scrollIntoView({behavior:'smooth',block:'nearest'});}}})
             .catch(function(){});
     }
+
+    window.changePerPage=function(val){
+        var p=cur();
+        if(val)p.set('per_page',val);else p.delete('per_page');
+        p.delete('page');
+        closeAllDrops();
+        applyParams(p.toString());
+    };
 
     function muniOptions(prov,muni){
         var pts=RTASSESS.provinces[prov];

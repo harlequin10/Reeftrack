@@ -79,6 +79,9 @@
             </div>
         </div>
         <div class="sp-header-right">
+            <button class="sp-btn sp-btn-outline" data-bs-toggle="modal" data-bs-target="#editFamilyModal">
+                <i class="fas fa-pen"></i> Edit Family
+            </button>
             <button class="sp-btn sp-btn-success" data-bs-toggle="modal" data-bs-target="#addSpeciesModal">
                 <i class="fas fa-plus"></i> Add Coral Life Form
             </button>
@@ -140,6 +143,11 @@
                                                 <label class="form-label fw-bold" style="font-size:.85rem;">Code</label>
                                                 <input type="text" name="code" class="form-control"
                                                        value="{{ s.code|default:'' }}" placeholder="e.g. ACRO-01" style="border-radius:8px;">
+                                                {% if s.id in used_species_ids %}
+                                                <div class="form-text text-primary">
+                                                    <i class="fas fa-rotate"></i> Renaming updates every assessment (including approved ones) that uses this coral life form.
+                                                </div>
+                                                {% endif %}
                                             </div>
                                         </div>
                                         <div class="modal-footer">
@@ -232,6 +240,34 @@
                 <div class="modal-footer">
                     <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
                     <button type="submit" class="btn btn-success"><i class="fas fa-plus"></i> Add Coral Life Form</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Edit Family Modal -->
+<div class="modal fade sp-modal" id="editFamilyModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header" style="background:linear-gradient(135deg,#0ea5e9,#0284c7);color:#fff;">
+                <h5 class="modal-title"><i class="fas fa-pen"></i> Edit Family</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post" action="{% url 'admin_edit_family' family_name|urlencode %}">
+                {% csrf_token %}
+                <div class="modal-body" style="padding-top:1.25rem;">
+                    <div class="mb-3">
+                        <label class="form-label fw-bold" style="font-size:.85rem;">Family Name <span class="text-danger">*</span></label>
+                        <input type="text" name="name" class="form-control" value="{{ family_name }}" required style="border-radius:8px;">
+                        <div class="form-text">
+                            Renaming updates all {{ species_count }} coral life form(s) in this family, and every assessment that uses them.
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> Save Changes</button>
                 </div>
             </form>
         </div>
