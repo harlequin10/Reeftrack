@@ -1289,7 +1289,7 @@ def contributor_dashboard(request):
 def parse_cpc_excel(filepath):
     """
     Parse a CPCe Excel file (one depth).
-    Expected format: Sub Category | Major Category | Mean
+    Expected format: Sub Category | Major Category | Cover
     Returns (species_list, errors) tuple.
     species_list = [{'sub_category': ..., 'major_category': ..., 'cover': ...}, ...]
     errors = ['error message 1', ...]
@@ -1330,7 +1330,7 @@ def parse_cpc_excel(filepath):
     missing = [r for r in required if r not in headers]
     if missing:
         wb.close()
-        return [], [f'Missing required columns: {", ".join(missing)} in sheet "{target_sheet}". Your file must have columns: Sub Category, Major Category, Mean']
+        return [], [f'Missing required columns: {", ".join(missing)} in sheet "{target_sheet}". Your file must have columns: Sub Category, Major Category, Cover']
 
     # Find column indices
     try:
@@ -1341,7 +1341,7 @@ def parse_cpc_excel(filepath):
         return [], ['Could not find Sub Category and Major Category columns.']
 
     mean_idx = None
-    for candidate in ['mean', 'final mean', 'average', '%average', 'deep', 'shallow']:
+    for candidate in ['cover', 'mean', 'final mean', 'average', '%average', 'deep', 'shallow']:
         for i, h in enumerate(headers):
             if h == candidate:
                 mean_idx = i
@@ -1354,7 +1354,7 @@ def parse_cpc_excel(filepath):
             mean_idx = 2
         else:
             wb.close()
-            return [], ['No Mean/cover column found. File must have a Mean column (or deep/shallow).']
+            return [], ['No Cover column found. File must have a Cover column (or mean/deep/shallow).']
 
     # Read data rows
     skipped = 0
@@ -1410,7 +1410,7 @@ def parse_cpc_excel(filepath):
 
     if not species_list:
         if not errors:
-            errors.append('No valid sub category data found. File must have rows with Sub Category, Major Category, and a positive numeric Mean value.')
+            errors.append('No valid sub category data found. File must have rows with Sub Category, Major Category, and a positive numeric Cover value.')
         return [], errors
 
     return species_list, errors
@@ -1567,55 +1567,120 @@ def get_or_create_species(sub_category, major_category, source=None, assessment=
     )
 
 
+def compute_overall_coral_cover(assessment):
+    """
+    Recompute and save overall_coral_cover (and condition) for an assessment.
+
+    Coral cover is the SUM of the per-species cover percentages (each species is a
+    mutually-exclusive share of the sampled points), averaged across the shallow and
+    deep zones, then averaged across transects so each transect weighs equally.
+    """
+    transect_covers = []
+    for transect in assessment.transects.all():
+        shallow_total = Decimal('0')
+        deep_total = Decimal('0')
+        has_shallow = False
+        has_deep = False
+        for depth, cover in TransectSpecies.objects.filter(transect=transect).values_list('depth', 'cover'):
+            if depth == 'shallow':
+                shallow_total += Decimal(str(cover))
+                has_shallow = True
+            else:
+                deep_total += Decimal(str(cover))
+                has_deep = True
+
+        if has_shallow and has_deep:
+            transect_covers.append((shallow_total + deep_total) / 2)
+        elif has_shallow:
+            transect_covers.append(shallow_total)
+        elif has_deep:
+            transect_covers.append(deep_total)
+
+    if transect_covers:
+        assessment.overall_coral_cover = sum(transect_covers) / len(transect_covers)
+        assessment.compute_condition()
+    else:
+        assessment.overall_coral_cover = None
+        assessment.condition = None
+    assessment.save(update_fields=['overall_coral_cover', 'condition'])
+    return assessment.overall_coral_cover
+
+
 def populate_species_from_excel(assessment):
     """
     Parse Excel files for all transects in an assessment and create Species + TransectSpecies records.
     Called when an assessment is approved.
+
+    A species that appears at one depth but is absent from the other is recorded with
+    cover = 0 at the missing depth (0 is treated as real data), so the overall coral
+    cover average reflects both shallow and deep equally.
     """
     transects = assessment.transects.all()
     created_count = 0
 
     for transect in transects:
-        # Parse shallow
-        if transect.shallow_excel and os.path.exists(transect.shallow_excel.path):
+        shallow_map = {}
+        deep_map = {}
+
+        has_shallow = bool(transect.shallow_excel and os.path.exists(transect.shallow_excel.path))
+        has_deep = bool(transect.deep_excel and os.path.exists(transect.deep_excel.path))
+
+        if has_shallow:
             species_list, _ = parse_cpc_excel(transect.shallow_excel.path)
             for sp in species_list:
                 cover = sp.get('cover', 0)
                 if not cover or cover <= 0:
                     continue
-                species, created = get_or_create_species(
-                    sp['sub_category'], sp['major_category'],
-                    source=Species.SOURCE_ASSESSMENT, assessment=assessment,
-                )
-                TransectSpecies.objects.create(
-                    transect=transect, species=species, depth='shallow', cover=cover
-                )
-                created_count += 1
+                key = (sp['sub_category'].strip().lower(), sp['major_category'].strip().lower())
+                shallow_map[key] = sp
 
-        # Parse deep
-        if transect.deep_excel and os.path.exists(transect.deep_excel.path):
+        if has_deep:
             species_list, _ = parse_cpc_excel(transect.deep_excel.path)
             for sp in species_list:
                 cover = sp.get('cover', 0)
                 if not cover or cover <= 0:
                     continue
-                species, created = get_or_create_species(
-                    sp['sub_category'], sp['major_category'],
-                    source=Species.SOURCE_ASSESSMENT, assessment=assessment,
-                )
+                key = (sp['sub_category'].strip().lower(), sp['major_category'].strip().lower())
+                deep_map[key] = sp
+
+        # Union of species observed in either depth.
+        all_keys = set(shallow_map) | set(deep_map)
+        both_depths = has_shallow and has_deep
+
+        for key in all_keys:
+            ref = shallow_map.get(key) or deep_map.get(key)
+            species, _ = get_or_create_species(
+                ref['sub_category'], ref['major_category'],
+                source=Species.SOURCE_ASSESSMENT, assessment=assessment,
+            )
+
+            # Shallow record (0 when the species was not recorded at this depth)
+            if key in shallow_map:
                 TransectSpecies.objects.create(
-                    transect=transect, species=species, depth='deep', cover=cover
+                    transect=transect, species=species, depth='shallow',
+                    cover=shallow_map[key]['cover'],
+                )
+                created_count += 1
+            elif both_depths:
+                TransectSpecies.objects.create(
+                    transect=transect, species=species, depth='shallow', cover=0,
                 )
                 created_count += 1
 
-    # Compute overall coral cover
-    all_covers = TransectSpecies.objects.filter(
-        transect__assessment=assessment
-    ).values_list('cover', flat=True)
-    if all_covers:
-        assessment.overall_coral_cover = sum(Decimal(str(c)) for c in all_covers) / len(all_covers)
-        assessment.compute_condition()
-        assessment.save()
+            # Deep record (0 when the species was not recorded at this depth)
+            if key in deep_map:
+                TransectSpecies.objects.create(
+                    transect=transect, species=species, depth='deep',
+                    cover=deep_map[key]['cover'],
+                )
+                created_count += 1
+            elif both_depths:
+                TransectSpecies.objects.create(
+                    transect=transect, species=species, depth='deep', cover=0,
+                )
+                created_count += 1
+
+    compute_overall_coral_cover(assessment)
 
     return created_count
 
@@ -2203,7 +2268,7 @@ def add_transect(request):
                     file_errors.append("Deep Excel has no valid sub category data")
 
             if file_errors:
-                messages.error(request, 'Invalid Excel file(s). ' + ' | '.join(file_errors) + '. Please check the format (Sub Category, Major Category, Mean).')
+                messages.error(request, 'Invalid Excel file(s). ' + ' | '.join(file_errors) + '. Please check the format (Sub Category, Major Category, Cover).')
                 request.session['pending_transect'] = {
                     'shallow_start_lat': shallow_start_lat, 'shallow_start_lng': shallow_start_lng,
                     'shallow_end_lat': shallow_end_lat, 'shallow_end_lng': shallow_end_lng,
@@ -3498,7 +3563,7 @@ def _excel_content_errors(f):
     """Parse an uploaded CPCe Excel file and return human-readable content errors.
 
     Mirrors the upload flow so edited/uploaded JD Excel files get the same
-    format warnings (Sub Category, Major Category, Mean) before saving."""
+    format warnings (Sub Category, Major Category, Cover) before saving."""
     ext = os.path.splitext(f.name)[1]
     fd, tmp_path = tempfile.mkstemp(suffix=ext)
     try:
@@ -3521,7 +3586,7 @@ def _excel_content_errors(f):
         return []
     if parse_errors:
         return parse_errors
-    return ['No valid sub category data (Sub Category, Major Category, Mean)']
+    return ['No valid sub category data (Sub Category, Major Category, Cover)']
 
 
 # ==================== ADMIN ASSESSMENT REVIEW VIEWS ====================
@@ -3881,6 +3946,8 @@ def admin_assessment_action(request, assessment_id):
             assessment.reviewed_by = None
             assessment.approved_at = None
             assessment.notes = ''
+            assessment.overall_coral_cover = None
+            assessment.condition = None
             assessment.save()
             log_security_event('assessment_rejected', request=request, details={'assessment_id': assessment.id, 'reason': 'returned_to_pending'})
             if assessment.uploaded_by != request.user:
@@ -5594,6 +5661,8 @@ def curator_assessment_action(request, assessment_id):
             assessment.reviewed_by = None
             assessment.approved_at = None
             assessment.notes = ''
+            assessment.overall_coral_cover = None
+            assessment.condition = None
             assessment.save()
             if assessment.uploaded_by != request.user:
                 create_assessment_notification(
@@ -5888,10 +5957,10 @@ def public_dashboard_data(request):
     def _health_for_species(species_list):
         if not species_list:
             return {'label': None, 'avg': None}
-        avg = sum(float(s.cover) for s in species_list) / len(species_list)
-        if avg >= 65: lbl = 'excellent'
-        elif avg >= 45: lbl = 'good'
-        elif avg >= 25: lbl = 'fair'
+        avg = sum(float(s.cover) for s in species_list)
+        if avg >= 50: lbl = 'excellent'
+        elif avg >= 25: lbl = 'good'
+        elif avg >= 10: lbl = 'fair'
         else: lbl = 'poor'
         return {'label': lbl, 'avg': round(avg, 1)}
 

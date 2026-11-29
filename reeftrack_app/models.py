@@ -319,19 +319,23 @@ class Transect(models.Model):
 
     @property
     def depth_health(self):
-        """Return per-depth health dict: {shallow: {label, color, avg}, deep: {label, color, avg}}."""
+        """Return per-depth health dict: {shallow: {label, color, avg}, deep: {label, color, avg}}.
+
+        'avg' is the SUM of species cover percentages (live coral cover), matching
+        the assessment-level overall_coral_cover calculation.
+        """
         result = {}
         for depth_label in ('shallow', 'deep'):
             records = self.species_data.filter(depth=depth_label)
             if not records.exists():
                 result[depth_label] = {'label': 'Unknown', 'color': '#6b7280', 'avg': 0}
                 continue
-            avg = sum(float(r.cover) for r in records) / records.count()
-            if avg >= 65:
+            avg = sum(float(r.cover) for r in records)
+            if avg >= 50:
                 result[depth_label] = {'label': 'Excellent', 'color': '#16a34a', 'avg': avg}
-            elif avg >= 45:
-                result[depth_label] = {'label': 'Good', 'color': '#2563eb', 'avg': avg}
             elif avg >= 25:
+                result[depth_label] = {'label': 'Good', 'color': '#2563eb', 'avg': avg}
+            elif avg >= 10:
                 result[depth_label] = {'label': 'Fair', 'color': '#d97706', 'avg': avg}
             else:
                 result[depth_label] = {'label': 'Poor', 'color': '#dc2626', 'avg': avg}
@@ -341,12 +345,12 @@ class Transect(models.Model):
         records = self.species_data.filter(depth=depth_label)
         if not records.exists():
             return {'label': 'Unknown', 'color': '#6b7280', 'avg': 0}
-        avg = sum(float(r.cover) for r in records) / records.count()
-        if avg >= 65:
+        avg = sum(float(r.cover) for r in records)
+        if avg >= 50:
             return {'label': 'Excellent', 'color': '#16a34a', 'avg': avg}
-        elif avg >= 45:
-            return {'label': 'Good', 'color': '#2563eb', 'avg': avg}
         elif avg >= 25:
+            return {'label': 'Good', 'color': '#2563eb', 'avg': avg}
+        elif avg >= 10:
             return {'label': 'Fair', 'color': '#d97706', 'avg': avg}
         return {'label': 'Poor', 'color': '#dc2626', 'avg': avg}
 
@@ -388,11 +392,11 @@ class Transect(models.Model):
         if not values:
             return {'label': 'Unknown', 'color': '#6b7280', 'avg': 0}
         avg = sum(v['avg'] for v in values) / len(values)
-        if avg >= 65:
+        if avg >= 50:
             return {'label': 'Excellent', 'color': '#16a34a', 'avg': avg}
-        elif avg >= 45:
-            return {'label': 'Good', 'color': '#2563eb', 'avg': avg}
         elif avg >= 25:
+            return {'label': 'Good', 'color': '#2563eb', 'avg': avg}
+        elif avg >= 10:
             return {'label': 'Fair', 'color': '#d97706', 'avg': avg}
         else:
             return {'label': 'Poor', 'color': '#dc2626', 'avg': avg}

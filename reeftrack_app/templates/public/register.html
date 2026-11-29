@@ -54,6 +54,8 @@
     .reg-info-box-teal i{color:var(--rt-teal);}
     .reg-info-box-sand{background:#fef9ee;color:var(--rt-navy);border:1px solid #f0dfb0;}
     .reg-info-box-sand i{color:#b45309;}
+    .reg-info-box a{color:var(--rt-teal);font-weight:700;text-decoration:none;}
+    .reg-info-box a:hover{text-decoration:underline;color:var(--rt-navy);}
 
     .reg-submit{width:100%;padding:.7rem;border:none;border-radius:10px;background:var(--rt-teal);color:#fff;font-size:.92rem;font-weight:700;cursor:pointer;transition:all .2s;margin-top:.25rem;}
     .reg-submit:hover{background:var(--rt-navy);transform:translateY(-1px);box-shadow:0 4px 12px rgba(14,124,134,.2);}
@@ -86,6 +88,13 @@
                     <li>An admin or curator will review your registration</li>
                     <li>You will be notified once approved</li>
                 </ol>
+            </div>
+
+            <div class="reg-info-box reg-info-box-teal">
+                <i class="fas fa-user-shield"></i>
+                <div>
+                    Want to register as a <strong>Curator</strong>? Self-registration is for contributors only. Send your request with proof of your credentials to <a href="https://mail.google.com/mail/?view=cm&amp;fs=1&amp;to=info@reeftrack.org&amp;su=Curator%20Account%20Request&amp;body=Hello%20ReefTrack%20Team%2C%0A%0AI%20would%20like%20to%20request%20a%20curator%20account.%0A%0AFull%20Name%3A%0AEmail%20Address%3A%0AAffiliation%20%2F%20Organization%3A%0APosition%20%2F%20Specialization%3A%0AYears%20of%20experience%20in%20reef%20monitoring%20or%20assessment%20review%3A%0A%0AReason%20for%20request%3A%0A%0APlease%20find%20attached%20or%20linked%3A%0A-%20Valid%20ID%20or%20institutional%20email%20proof%0A-%20CV%20or%20proof%20of%20relevant%20marine%20conservation%20%2F%20research%20role%0A-%20Endorsement%20letter%20%28if%20available%29%0A%0AI%20understand%20curator%20access%20includes%20approving%20assessments%20and%20registrations%2C%20and%20I%20agree%20to%20follow%20ReefTrack%20review%20guidelines%20and%20keep%20data%20confidential.%0A%0AThank%20you." target="_blank" rel="noopener noreferrer">info@reeftrack.org</a>.
+                </div>
             </div>
 
             {% if google_oauth_configured %}

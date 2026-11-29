@@ -315,6 +315,7 @@
                         <div class="transect-block" data-key="{{ block.key }}">
                             <div class="transect-head">
                                 <strong><span class="tset-num tnum-pill">{{ block.transect_number }}</span> Transect {{ block.transect_number }}</strong>
+                                <button type="button" class="btn btn-sm btn-outline-info" data-transect-zoom="{{ block.key }}" title="View on map"><i class="fas fa-map-marker-alt"></i></button>
                                 <label class="text-danger mb-0 d-flex align-items-center gap-1" style="font-size:.8rem;font-weight:600;">
                                     <input type="checkbox" class="form-check-input m-0" name="{{ block.key }}_remove" value="1" onchange="toggleRemove(this)">
                                     Remove transect
@@ -444,6 +445,7 @@
                 <div class="transect-block" data-key="__KEY__">
                     <div class="transect-head">
                         <strong><span class="tset-num tnum-pill">__NUM__</span> Transect __NUM__</strong>
+                        <button type="button" class="btn btn-sm btn-outline-info" data-transect-zoom="__KEY__" title="View on map"><i class="fas fa-map-marker-alt"></i></button>
                         <label class="text-danger mb-0 d-flex align-items-center gap-1" style="font-size:.8rem;font-weight:600;">
                             <input type="checkbox" class="form-check-input m-0" name="__KEY___remove" value="1" onchange="toggleRemove(this)">
                             Remove transect
@@ -1123,6 +1125,21 @@ function getTransectData() {
     return data;
 }
 
+function zoomToTransect(t) {
+    if (!map) return;
+    var pts = [];
+    if (t.sLat && t.sLng && t.eLat && t.eLng) {
+        pts.push([t.sLat, t.sLng], [t.eLat, t.eLng]);
+    }
+    if (t.dSLat && t.dSLng && t.dELat && t.dELng) {
+        pts.push([t.dSLat, t.dSLng], [t.dELat, t.dELng]);
+    }
+    var b = pts.length ? L.latLngBounds(pts) : null;
+    if (b) {
+        map.fitBounds(b, {padding: [70, 70], maxZoom: 18});
+    }
+}
+
 function updateLengths() {
     container.querySelectorAll('.transect-block').forEach(function(block) {
         var key = block.getAttribute('data-key');
@@ -1179,22 +1196,35 @@ window.refreshMap = function() {
     }
     getTransectData().forEach(function(t) {
         if (t.sLat && t.sLng && t.eLat && t.eLng) {
-            L.polyline([[t.sLat, t.sLng], [t.eLat, t.eLng]], {color: '#0dcaf0', weight: 4, opacity: 0.9}).addTo(layerGroup);
-            L.marker([t.sLat, t.sLng], {icon: L.divIcon({className: '', html: '<div style="width:18px;height:18px;border-radius:50%;background:#0dcaf0;color:#fff;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff;">S</div>', iconSize: [18, 18], iconAnchor: [9, 9]})}).addTo(layerGroup);
+            L.polyline([[t.sLat, t.sLng], [t.eLat, t.eLng]], {color: '#0dcaf0', weight: 4, opacity: 0.9}).addTo(layerGroup).on('click', function(){ zoomToTransect(t); });
+            L.marker([t.sLat, t.sLng], {icon: L.divIcon({className: '', html: '<div style="width:18px;height:18px;border-radius:50%;background:#0dcaf0;color:#fff;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff;">S</div>', iconSize: [18, 18], iconAnchor: [9, 9]})}).addTo(layerGroup).on('click', function(){ zoomToTransect(t); });
             bounds.push([t.sLat, t.sLng], [t.eLat, t.eLng]);
         }
         if (t.dSLat && t.dSLng && t.dELat && t.dELng) {
-            L.polyline([[t.dSLat, t.dSLng], [t.dELat, t.dELng]], {color: '#0d6efd', weight: 4, opacity: 0.9}).addTo(layerGroup);
-            L.marker([t.dSLat, t.dSLng], {icon: L.divIcon({className: '', html: '<div style="width:18px;height:18px;border-radius:50%;background:#0d6efd;color:#fff;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff;">D</div>', iconSize: [18, 18], iconAnchor: [9, 9]})}).addTo(layerGroup);
+            L.polyline([[t.dSLat, t.dSLng], [t.dELat, t.dELng]], {color: '#0d6efd', weight: 4, opacity: 0.9}).addTo(layerGroup).on('click', function(){ zoomToTransect(t); });
+            L.marker([t.dSLat, t.dSLng], {icon: L.divIcon({className: '', html: '<div style="width:18px;height:18px;border-radius:50%;background:#0d6efd;color:#fff;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff;">D</div>', iconSize: [18, 18], iconAnchor: [9, 9]})}).addTo(layerGroup).on('click', function(){ zoomToTransect(t); });
             bounds.push([t.dSLat, t.dSLng], [t.dELat, t.dELng]);
         }
     });
     if (bounds.length === 1) {
         map.setView(bounds[0], 16);
     } else if (bounds.length > 0) {
-        map.fitBounds(bounds, {padding: [40, 40], maxZoom: 15});
+        map.fitBounds(bounds, {padding: [60, 60], maxZoom: 18});
     }
 };
+
+container.addEventListener('click', function(e) {
+    var btn = e.target.closest('[data-transect-zoom]');
+    if (!btn) return;
+    var key = btn.getAttribute('data-transect-zoom');
+    var blocks = Array.prototype.slice.call(container.querySelectorAll('.transect-block'));
+    var idx = blocks.findIndex(function(block) { return block.getAttribute('data-key') === key; });
+    var data = getTransectData();
+    if (idx !== -1 && data[idx]) {
+        zoomToTransect(data[idx]);
+        document.getElementById('transectMap').scrollIntoView({behavior: 'smooth', block: 'center'});
+    }
+});
 
 document.addEventListener('input', function(e) {
     if (e.target.classList.contains('coord-input')) {

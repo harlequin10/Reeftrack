@@ -1,0 +1,108 @@
+<style>
+    .rt-confirm-overlay{position:fixed;inset:0;background:rgba(6,46,63,.5);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);z-index:100000;display:none;align-items:center;justify-content:center;padding:1rem;}
+    .rt-confirm-overlay.open{display:flex;}
+    .rt-confirm-card{background:#fff;border-radius:18px;width:100%;max-width:420px;padding:2rem 1.75rem 1.6rem;text-align:center;box-shadow:0 24px 60px rgba(6,46,63,.35);transform:translateY(16px) scale(.96);opacity:0;transition:transform .22s cubic-bezier(.34,1.56,.64,1),opacity .18s ease;}
+    .rt-confirm-overlay.open .rt-confirm-card{transform:translateY(0) scale(1);opacity:1;}
+    .rt-confirm-icon{width:64px;height:64px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:1.6rem;color:#fff;margin-bottom:1rem;}
+    .rt-confirm-icon.primary{background:linear-gradient(135deg,#17A8B5,#0E7C86);}
+    .rt-confirm-icon.success{background:linear-gradient(135deg,#22c55e,#16a34a);}
+    .rt-confirm-icon.warning{background:linear-gradient(135deg,#fbbf24,#d97706);}
+    .rt-confirm-icon.danger{background:linear-gradient(135deg,#f87171,#dc2626);}
+    .rt-confirm-title{margin:0 0 .4rem;font-weight:800;font-size:1.15rem;color:#1e293b;}
+    .rt-confirm-message{margin:0 0 1.5rem;color:#64748b;font-size:.9rem;line-height:1.55;}
+    .rt-confirm-actions{display:flex;gap:.75rem;}
+    .rt-confirm-btn{flex:1;padding:.7rem 1rem;border-radius:10px;font-size:.9rem;font-weight:600;cursor:pointer;border:1px solid transparent;transition:all .15s;display:inline-flex;align-items:center;justify-content:center;gap:.45rem;}
+    .rt-confirm-btn.cancel{background:#fff;border-color:#e2e8f0;color:#475569;}
+    .rt-confirm-btn.cancel:hover{background:#f8fafc;border-color:#cbd5e1;color:#1e293b;}
+    .rt-confirm-btn.ok{color:#fff;}
+    .rt-confirm-btn.ok.primary{background:linear-gradient(135deg,#17A8B5,#0E7C86);}
+    .rt-confirm-btn.ok.primary:hover{background:linear-gradient(135deg,#0E7C86,#0A4A61);}
+    .rt-confirm-btn.ok.success{background:linear-gradient(135deg,#22c55e,#16a34a);}
+    .rt-confirm-btn.ok.success:hover{background:linear-gradient(135deg,#16a34a,#15803d);}
+    .rt-confirm-btn.ok.warning{background:linear-gradient(135deg,#f59e0b,#d97706);}
+    .rt-confirm-btn.ok.warning:hover{background:linear-gradient(135deg,#d97706,#b45309);}
+    .rt-confirm-btn.ok.danger{background:linear-gradient(135deg,#ef4444,#dc2626);}
+    .rt-confirm-btn.ok.danger:hover{background:linear-gradient(135deg,#dc2626,#b91c1c);}
+</style>
+
+<div class="rt-confirm-overlay" id="rtConfirmOverlay" role="dialog" aria-modal="true" aria-labelledby="rtConfirmTitle">
+    <div class="rt-confirm-card">
+        <div class="rt-confirm-icon primary" id="rtConfirmIcon"><i class="fas fa-question"></i></div>
+        <h5 class="rt-confirm-title" id="rtConfirmTitle">Please confirm</h5>
+        <p class="rt-confirm-message" id="rtConfirmMessage">Are you sure you want to continue?</p>
+        <div class="rt-confirm-actions">
+            <button type="button" class="rt-confirm-btn cancel" id="rtConfirmCancel"><i class="fas fa-times"></i> Cancel</button>
+            <button type="button" class="rt-confirm-btn ok primary" id="rtConfirmOk"><i class="fas fa-check" id="rtConfirmOkIcon"></i><span id="rtConfirmOkLabel">Confirm</span></button>
+        </div>
+    </div>
+</div>
+
+<script>
+(function () {
+    var overlay = document.getElementById('rtConfirmOverlay');
+    if (!overlay) return;
+    var msgEl = document.getElementById('rtConfirmMessage');
+    var titleEl = document.getElementById('rtConfirmTitle');
+    var iconEl = document.getElementById('rtConfirmIcon');
+    var okBtn = document.getElementById('rtConfirmOk');
+    var okIcon = document.getElementById('rtConfirmOkIcon');
+    var okLabel = document.getElementById('rtConfirmOkLabel');
+    var cancelBtn = document.getElementById('rtConfirmCancel');
+    var pending = null;
+
+    var ICONS = {
+        primary: 'fa-question',
+        success: 'fa-check-circle',
+        warning: 'fa-exclamation-triangle',
+        danger: 'fa-exclamation-triangle'
+    };
+
+    function open(opts) {
+        titleEl.textContent = opts.title || 'Please confirm';
+        msgEl.textContent = opts.message || 'Are you sure you want to continue?';
+        okLabel.textContent = opts.okLabel || 'Confirm';
+        okIcon.className = 'fas ' + (ICONS[opts.variant] || 'fa-check');
+        var v = opts.variant || 'primary';
+        iconEl.className = 'rt-confirm-icon ' + v;
+        okBtn.className = 'rt-confirm-btn ok ' + v;
+        overlay.classList.add('open');
+        pending = opts.onConfirm || null;
+    }
+    function close() {
+        overlay.classList.remove('open');
+        pending = null;
+    }
+    okBtn.addEventListener('click', function () {
+        var cb = pending;
+        close();
+        if (cb) cb();
+    });
+    cancelBtn.addEventListener('click', close);
+    overlay.addEventListener('click', function (e) { if (e.target === overlay) close(); });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && overlay.classList.contains('open')) close();
+    });
+
+    document.addEventListener('click', function (e) {
+        var el = e.target.closest('[data-confirm]');
+        if (!el) return;
+        var form = el.closest('form');
+        // Preserve native HTML5 validation (e.g. required rejection reason).
+        if (form && !form.checkValidity()) {
+            return; // let the browser show the validation bubble
+        }
+        e.preventDefault();
+        var href = el.getAttribute('href');
+        open({
+            title: el.getAttribute('data-confirm-title') || undefined,
+            message: el.getAttribute('data-confirm') || 'Are you sure you want to continue?',
+            okLabel: el.getAttribute('data-confirm-ok') || 'Confirm',
+            variant: el.getAttribute('data-confirm-variant') || 'primary',
+            onConfirm: function () {
+                if (form) { form.submit(); }
+                else if (href) { window.location.href = href; }
+            }
+        });
+    });
+})();
+</script>

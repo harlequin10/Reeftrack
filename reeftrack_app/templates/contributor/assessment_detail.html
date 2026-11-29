@@ -217,6 +217,7 @@
         <div class="card mb-4 border-primary">
             <div class="card-header bg-primary text-white d-flex justify-content-between">
                 <h6 class="mb-0"><i class="fas fa-ruler-horizontal"></i> Transect {{ t.transect_number }}</h6>
+                <button type="button" class="btn btn-sm btn-outline-light" data-transect-zoom="{{ t.transect_number }}"><i class="fas fa-map-marker-alt"></i> View on map</button>
             </div>
             <div class="card-body">
                 <div class="row g-3 mb-3">
@@ -459,30 +460,62 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
         });
     }
 
+    function zoomToTransect(t) {
+        var pts = [];
+        if (t.sLat && t.sLng && t.eLat && t.eLng) {
+            pts.push([t.sLat, t.sLng], [t.eLat, t.eLng]);
+        }
+        if (t.dSLat && t.dSLng && t.dELat && t.dELng) {
+            pts.push([t.dSLat, t.dSLng], [t.dELat, t.dELng]);
+        }
+        var b = pts.length ? L.latLngBounds(pts) : null;
+        if (b) {
+            map.fitBounds(b, {padding: [70, 70], maxZoom: 18});
+        }
+    }
+
     var bounds = [];
     transectData.forEach(function(t) {
         if (t.sLat && t.sLng && t.eLat && t.eLng) {
             var sLabel = 'Transect ' + t.num + ' — Shallow' + (t.sLen ? ' (' + t.sLen + ' m)' : '') + (t.sDepth ? ' — Depth: ' + t.sDepth + ' m' : '');
-            L.polyline([[t.sLat, t.sLng], [t.eLat, t.eLng]], {color: '#0dcaf0', weight: 4, opacity: 0.9}).addTo(map).bindPopup(sLabel);
-            L.marker([t.sLat, t.sLng], {icon: makeIcon('#0dcaf0', 'S' + t.num)}).addTo(map).bindPopup('T' + t.num + ' Shallow Start');
-            L.marker([t.eLat, t.eLng], {icon: makeIcon('#0dcaf0', 'E' + t.num)}).addTo(map).bindPopup('T' + t.num + ' Shallow End');
+            L.polyline([[t.sLat, t.sLng], [t.eLat, t.eLng]], {color: '#0dcaf0', weight: 4, opacity: 0.9}).addTo(map).bindPopup(sLabel).on('click', function(){ zoomToTransect(t); });
+            L.marker([t.sLat, t.sLng], {icon: makeIcon('#0dcaf0', 'S' + t.num)}).addTo(map).bindPopup('T' + t.num + ' Shallow Start').on('click', function(){ zoomToTransect(t); });
+            L.marker([t.eLat, t.eLng], {icon: makeIcon('#0dcaf0', 'E' + t.num)}).addTo(map).bindPopup('T' + t.num + ' Shallow End').on('click', function(){ zoomToTransect(t); });
             bounds.push([t.sLat, t.sLng], [t.eLat, t.eLng]);
         }
         if (t.dSLat && t.dSLng && t.dELat && t.dELng) {
             var dLabel = 'Transect ' + t.num + ' — Deep' + (t.dLen ? ' (' + t.dLen + ' m)' : '') + (t.dDepth ? ' — Depth: ' + t.dDepth + ' m' : '');
-            L.polyline([[t.dSLat, t.dSLng], [t.dELat, t.dELng]], {color: '#0d6efd', weight: 4, opacity: 0.9}).addTo(map).bindPopup(dLabel);
-            L.marker([t.dSLat, t.dSLng], {icon: makeIcon('#0d6efd', 'S' + t.num)}).addTo(map).bindPopup('T' + t.num + ' Deep Start');
-            L.marker([t.dELat, t.dELng], {icon: makeIcon('#0d6efd', 'E' + t.num)}).addTo(map).bindPopup('T' + t.num + ' Deep End');
+            L.polyline([[t.dSLat, t.dSLng], [t.dELat, t.dELng]], {color: '#0d6efd', weight: 4, opacity: 0.9}).addTo(map).bindPopup(dLabel).on('click', function(){ zoomToTransect(t); });
+            L.marker([t.dSLat, t.dSLng], {icon: makeIcon('#0d6efd', 'S' + t.num)}).addTo(map).bindPopup('T' + t.num + ' Deep Start').on('click', function(){ zoomToTransect(t); });
+            L.marker([t.dELat, t.dELng], {icon: makeIcon('#0d6efd', 'E' + t.num)}).addTo(map).bindPopup('T' + t.num + ' Deep End').on('click', function(){ zoomToTransect(t); });
             bounds.push([t.dSLat, t.dSLng], [t.dELat, t.dELng]);
         }
     });
 
-    var fit = L.latLngBounds(bounds);
-    if (brgyLayer) { try { fit.extend(brgyLayer.getBounds()); } catch (e) {} }
-    if (muniLayer) { try { fit.extend(muniLayer.getBounds()); } catch (e) {} }
-    if (fit.isValid()) {
-        map.fitBounds(fit, {padding: [40, 40], maxZoom: 15});
+    var hasTransects = bounds.length > 0;
+    if (hasTransects) {
+        // Zoom tightly to the transects so they're easy to spot.
+        map.fitBounds(L.latLngBounds(bounds), {padding: [80, 80], maxZoom: 17});
+    } else {
+        // No transect coordinates: fall back to the barangay, then the municipality.
+        var fb = null;
+        if (brgyLayer) { try { fb = brgyLayer.getBounds(); } catch (e) { fb = null; } }
+        if ((!fb || !fb.isValid()) && muniLayer) { try { fb = muniLayer.getBounds(); } catch (e) { fb = null; } }
+        if (fb && fb.isValid()) {
+            map.fitBounds(fb, {padding: [40, 40], maxZoom: 13});
+        }
     }
+
+    document.querySelectorAll('[data-transect-zoom]').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            var num = Number(this.getAttribute('data-transect-zoom'));
+            var t = transectData.filter(function(x) { return x.num === num; })[0];
+            if (t) {
+                zoomToTransect(t);
+                mapEl.scrollIntoView({behavior: 'smooth', block: 'center'});
+            }
+        });
+    });
 });
 </script>
 {% endblock %}

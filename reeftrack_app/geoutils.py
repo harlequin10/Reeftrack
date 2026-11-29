@@ -198,14 +198,14 @@ def parse_geometry_file(uploaded_file):
 # ==================== SIMPLIFICATION (map/list output) ====================
 
 MAX_POINTS = {
-    'province': 800,
-    'municipality': 500,
-    'barangay': 300,
+    'province': 200,
+    'municipality': 150,
+    'barangay': 80,
 }
 MAX_POLYS = {
-    'province': 20,
-    'municipality': 10,
-    'barangay': 6,
+    'province': 15,
+    'municipality': 8,
+    'barangay': 5,
 }
 
 

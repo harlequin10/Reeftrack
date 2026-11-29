@@ -250,15 +250,18 @@
                 <div class="card mb-3 border-secondary">
                     <div class="card-header bg-light d-flex justify-content-between align-items-center py-2">
                         <strong><i class="fas fa-ruler-horizontal"></i> Transect {{ t.transect_number }}</strong>
-                        <form method="POST" class="d-inline">
-                            {% csrf_token %}
-                            <input type="hidden" name="action" value="remove">
-                            <input type="hidden" name="index" value="{{ forloop.counter0 }}">
-                            <button type="submit" class="btn btn-sm btn-outline-danger"
-                                    onclick="return confirm('Remove Transect {{ t.transect_number }}?')">
-                                <i class="fas fa-trash"></i>
-                            </button>
-                        </form>
+                        <div class="d-flex align-items-center gap-1">
+                            <button type="button" class="btn btn-sm btn-outline-info" data-prev-zoom="{{ forloop.counter0 }}" title="View on map"><i class="fas fa-map-marker-alt"></i></button>
+                            <form method="POST" class="d-inline">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="remove">
+                                <input type="hidden" name="index" value="{{ forloop.counter0 }}">
+                                <button type="submit" class="btn btn-sm btn-outline-danger"
+                                        onclick="return confirm('Remove Transect {{ t.transect_number }}?')">
+                                    <i class="fas fa-trash"></i>
+                                </button>
+                            </form>
+                        </div>
                     </div>
                     <div class="card-body py-2">
                         <div class="row text-small">
@@ -431,6 +434,21 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
         });
     }
 
+    function zoomToTransect(t) {
+        if (!map) return;
+        var pts = [];
+        if (t.sLat && t.sLng && t.eLat && t.eLng) {
+            pts.push([t.sLat, t.sLng], [t.eLat, t.eLng]);
+        }
+        if (t.dSLat && t.dSLng && t.dELat && t.dELng) {
+            pts.push([t.dSLat, t.dSLng], [t.dELat, t.dELng]);
+        }
+        var b = pts.length ? L.latLngBounds(pts) : null;
+        if (b) {
+            map.fitBounds(b, {padding: [70, 70], maxZoom: 18});
+        }
+    }
+
     function getVal(id) {
         var v = document.getElementById(id).value;
         return (v !== '' && !isNaN(v)) ? parseFloat(v) : null;
@@ -527,7 +545,7 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
         if (bounds.length === 1) {
             map.setView(bounds[0], 16);
         } else if (bounds.length > 0) {
-            map.fitBounds(bounds, {padding: [40, 40], maxZoom: 15});
+            map.fitBounds(bounds, {padding: [60, 60], maxZoom: 18});
         }
         updateLengthDisplay();
     }
@@ -642,21 +660,32 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
         prevTransects.forEach(function(t, i) {
             var num = i + 1;
             if (t.sLat && t.sLng && t.eLat && t.eLng) {
-                L.polyline([[t.sLat, t.sLng], [t.eLat, t.eLng]], {color: '#6c757d', weight: 3, opacity: 0.7, dashArray: '6,4'}).addTo(map).bindPopup('<b>Transect Type:</b> Shallow Transect<br><b>Transect Length:</b> ' + formatLength(haversine(t.sLat, t.sLng, t.eLat, t.eLng)) + (t.sDepth ? '<br><b>Transect Depth:</b> ' + t.sDepth + ' m' : ''));
-                L.marker([t.sLat, t.sLng], {icon: makeIcon('#6c757d', 'S' + num)}).addTo(map).bindPopup('T' + num + ' Shallow Start');
-                L.marker([t.eLat, t.eLng], {icon: makeIcon('#6c757d', 'E' + num)}).addTo(map).bindPopup('T' + num + ' Shallow End');
+                L.polyline([[t.sLat, t.sLng], [t.eLat, t.eLng]], {color: '#6c757d', weight: 3, opacity: 0.7, dashArray: '6,4'}).addTo(map).bindPopup('<b>Transect Type:</b> Shallow Transect<br><b>Transect Length:</b> ' + formatLength(haversine(t.sLat, t.sLng, t.eLat, t.eLng)) + (t.sDepth ? '<br><b>Transect Depth:</b> ' + t.sDepth + ' m' : '')).on('click', function(){ zoomToTransect(t); });
+                L.marker([t.sLat, t.sLng], {icon: makeIcon('#6c757d', 'S' + num)}).addTo(map).bindPopup('T' + num + ' Shallow Start').on('click', function(){ zoomToTransect(t); });
+                L.marker([t.eLat, t.eLng], {icon: makeIcon('#6c757d', 'E' + num)}).addTo(map).bindPopup('T' + num + ' Shallow End').on('click', function(){ zoomToTransect(t); });
                 prevBounds.push([t.sLat, t.sLng], [t.eLat, t.eLng]);
             }
             if (t.dSLat && t.dSLng && t.dELat && t.dELng) {
-                L.polyline([[t.dSLat, t.dSLng], [t.dELat, t.dELng]], {color: '#6c757d', weight: 3, opacity: 0.7, dashArray: '6,4'}).addTo(map).bindPopup('<b>Transect Type:</b> Deep Transect<br><b>Transect Length:</b> ' + formatLength(haversine(t.dSLat, t.dSLng, t.dELat, t.dELng)) + (t.dDepth ? '<br><b>Transect Depth:</b> ' + t.dDepth + ' m' : ''));
-                L.marker([t.dSLat, t.dSLng], {icon: makeIcon('#6c757d', 'S' + num)}).addTo(map).bindPopup('T' + num + ' Deep Start');
-                L.marker([t.dELat, t.dELng], {icon: makeIcon('#6c757d', 'E' + num)}).addTo(map).bindPopup('T' + num + ' Deep End');
+                L.polyline([[t.dSLat, t.dSLng], [t.dELat, t.dELng]], {color: '#6c757d', weight: 3, opacity: 0.7, dashArray: '6,4'}).addTo(map).bindPopup('<b>Transect Type:</b> Deep Transect<br><b>Transect Length:</b> ' + formatLength(haversine(t.dSLat, t.dSLng, t.dELat, t.dELng)) + (t.dDepth ? '<br><b>Transect Depth:</b> ' + t.dDepth + ' m' : '')).on('click', function(){ zoomToTransect(t); });
+                L.marker([t.dSLat, t.dSLng], {icon: makeIcon('#6c757d', 'S' + num)}).addTo(map).bindPopup('T' + num + ' Deep Start').on('click', function(){ zoomToTransect(t); });
+                L.marker([t.dELat, t.dELng], {icon: makeIcon('#6c757d', 'E' + num)}).addTo(map).bindPopup('T' + num + ' Deep End').on('click', function(){ zoomToTransect(t); });
                 prevBounds.push([t.dSLat, t.dSLng], [t.dELat, t.dELng]);
             }
         });
         if (prevBounds.length > 0) {
             map.fitBounds(prevBounds, {padding: [40, 40], maxZoom: 15});
         }
+
+        document.querySelectorAll('[data-prev-zoom]').forEach(function(btn) {
+            btn.addEventListener('click', function() {
+                var i = Number(this.getAttribute('data-prev-zoom'));
+                var t = prevTransects[i];
+                if (t) {
+                    zoomToTransect(t);
+                    document.getElementById('transectMap').scrollIntoView({behavior: 'smooth', block: 'center'});
+                }
+            });
+        });
     }
 
     // ── Suggestions panel ──
