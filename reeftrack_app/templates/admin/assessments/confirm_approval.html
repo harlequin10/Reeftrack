@@ -33,6 +33,13 @@
     }
     .dam-status-badge.submitted { background: linear-gradient(135deg, #fef3c7, #fde68a); border: 1px solid #f59e0b; color: #92400e; }
 
+    .dam-grade-badge {
+        display: inline-flex; align-items: center; gap: 0.3rem;
+        border-radius: 6px; padding: 0.22rem 0.6rem;
+        font-size: 0.76rem; font-weight: 600;
+    }
+    .dam-grade-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+
     .dam-section {
         background: #fff; border-radius: 10px; border: 1px solid #e5e7eb;
         margin-bottom: 1.25rem; overflow: hidden;
@@ -299,6 +306,10 @@
                 <div class="label">Methodology</div>
                 <div class="value">{{ assessment.get_methodology_display_name }}</div>
             </div>
+            <div class="dam-info-item" style="grid-column: 1 / -1;">
+                <div class="label">Methodology Author</div>
+                <div class="value">{{ assessment.methodology_author|default:"—" }}</div>
+            </div>
             <div class="dam-info-item">
                 <div class="label">Uploaded By</div>
                 <div class="value">{{ assessment.uploaded_by.profile.get_full_name|default:assessment.uploaded_by.email }}</div>
@@ -311,6 +322,38 @@
                 <div class="label">Date Submitted</div>
                 <div class="value">{{ assessment.created_at|date:"M d, Y H:i" }}</div>
             </div>
+            <div class="dam-info-item">
+                <div class="label">Hard Coral Cover</div>
+                <div class="value">{% if overall_cover is not None %}{{ overall_cover|floatformat:2 }}%{% else %}—{% endif %}</div>
+            </div>
+            <div class="dam-info-item">
+                <div class="label">Coral Health</div>
+                <div class="value">
+                    {% if overall_health %}
+                    <span class="dam-grade-badge" style="background:{{ overall_health.color }}15;color:{{ overall_health.color }};border:1px solid {{ overall_health.color }}40;">
+                        <span class="dam-grade-dot" style="background:{{ overall_health.color }};"></span>
+                        {{ overall_health.label }}
+                    </span>
+                    {% else %}—{% endif %}
+                </div>
+            </div>
+            <div class="dam-info-item">
+                <div class="label">Coral Diversity</div>
+                <div class="value">
+                    {% if overall_diversity %}
+                    <span class="dam-grade-badge" style="background:{{ overall_diversity.color }}15;color:{{ overall_diversity.color }};border:1px solid {{ overall_diversity.color }}40;">
+                        <span class="dam-grade-dot" style="background:{{ overall_diversity.color }};"></span>
+                        {{ overall_diversity.label }} · {{ overall_taus }} TAUs
+                    </span>
+                    {% else %}—{% endif %}
+                </div>
+            </div>
+        </div>
+        <div class="form-text mt-2">
+            <i class="fas fa-info-circle"></i>
+            Graded with the <strong>Licuanan et al. (2020)</strong> scale &mdash;
+            hard coral cover: A &gt;44%, B &gt;33&ndash;44%, C &gt;22&ndash;33%, D 0&ndash;22%;
+            diversity: A &gt;26, B &gt;22&ndash;26, C &gt;18&ndash;22, D 0&ndash;18 TAUs.
         </div>
         {% if assessment.description %}
         <div class="dam-desc-box">
@@ -386,6 +429,44 @@
 </div>
 {% endif %}
 
+<!-- Overall CPCe Results Summary -->
+{% if overall_summary.major %}
+<div class="dam-section">
+    <div class="dam-section-header">
+        <i class="fas fa-chart-pie"></i> Overall CPCe Results Summary
+        <span style="margin-left:auto;font-weight:400;color:#64748b;font-size:0.8rem;">
+            {{ overall_summary.transect_count }} transect{{ overall_summary.transect_count|pluralize }} pooled{% if overall_summary.total_points %} · {{ overall_summary.total_points }} points{% endif %}
+        </span>
+    </div>
+    <div class="dam-section-body">
+        <div style="overflow-x:auto;">
+            <table class="dam-species-table">
+                <thead>
+                    <tr>
+                        <th>CPCe Category</th>
+                        <th class="text-end">Total Points</th>
+                        <th class="text-end">Mean Cover %</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for m in overall_summary.major %}
+                    <tr>
+                        <td>{{ m.name }}</td>
+                        <td class="text-end">{{ m.points|default_if_none:"-" }}</td>
+                        <td class="text-end"><strong>{{ m.percent|floatformat:2 }}</strong></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="form-text mt-2">
+            <i class="fas fa-info-circle"></i>
+            Mean cover is averaged across all {{ overall_summary.transect_count }} transect{{ overall_summary.transect_count|pluralize }}; points are pooled totals.
+        </div>
+    </div>
+</div>
+{% endif %}
+
 <!-- Transect Details -->
 <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css" />
 <div class="dam-section">
@@ -402,6 +483,9 @@
                 <div class="dam-map-legend-line" style="background:#2563eb;"></div> Deep transect
             </div>
             <div class="dam-map-legend-item">
+                <div class="dam-map-legend-line" style="background:#6c757d;"></div> N/A transect
+            </div>
+            <div class="dam-map-legend-item">
                 <div class="dam-map-legend-line" style="background:#b45309;height:3px;"></div> Barangay boundary
             </div>
             <div class="dam-map-legend-item">
@@ -413,48 +497,48 @@
         <div class="dam-transect">
             <div class="dam-transect-header">
                 <span><i class="fas fa-water"></i> Transect {{ transect.transect_number }}</span>
-                <div class="d-flex gap-2">
-                    {% if transect.shallow_excel %}<span class="dam-excel-tag"><i class="fas fa-file-excel"></i> Shallow</span>{% endif %}
-                    {% if transect.deep_excel %}<span class="dam-excel-tag"><i class="fas fa-file-excel"></i> Deep</span>{% endif %}
+                <div class="d-flex gap-2 flex-wrap">
+                    <button type="button" class="btn btn-sm btn-outline-info" onclick="zoomToTransectByNum({{ transect.transect_number }})"><i class="fas fa-map-marker-alt"></i> View on map</button>
+                    <span class="dam-excel-tag"><i class="fas fa-water"></i> {{ transect.get_depth_display }}</span>
+                    {% if transect.sheet_name %}<span class="dam-excel-tag"><i class="fas fa-table"></i> Sheet {{ transect.sheet_name }}</span>{% endif %}
+                    {% if transect.excel %}<span class="dam-excel-tag"><i class="fas fa-file-excel"></i> CPCe</span>{% endif %}
+                    <span class="dam-excel-tag" style="{% if not transect.cpc_files_exact %}background:#fef2f2;color:#991b1b;border-color:#fecaca;{% endif %}"><i class="fas fa-file-alt"></i> {{ transect.cpc_file_count }}/50 .cpc</span>
                 </div>
             </div>
             <div class="dam-transect-body">
                 <div class="row">
-                    <div class="col-md-6">
-                        <div class="dam-depth-header shallow"><i class="fas fa-arrow-up"></i> Shallow</div>
+                    <div class="col-12">
                         <div class="d-flex flex-column gap-1">
-                            {% if transect.shallow_start_lat and transect.shallow_start_lng %}
-                            <span class="dam-gps-tag"><i class="fas fa-map-pin"></i> Start: {{ transect.shallow_start_lat }}, {{ transect.shallow_start_lng }}</span>
+                            {% if transect.start_lat and transect.start_lng %}
+                            <span class="dam-gps-tag"><i class="fas fa-map-pin"></i> Start: {{ transect.start_lat }}, {{ transect.start_lng }}</span>
                             {% endif %}
-                            {% if transect.shallow_end_lat and transect.shallow_end_lng %}
-                            <span class="dam-gps-tag"><i class="fas fa-flag-checkered"></i> End: {{ transect.shallow_end_lat }}, {{ transect.shallow_end_lng }}</span>
+                            {% if transect.end_lat and transect.end_lng %}
+                            <span class="dam-gps-tag"><i class="fas fa-flag-checkered"></i> End: {{ transect.end_lat }}, {{ transect.end_lng }}</span>
                             {% endif %}
-                            {% if transect.shallow_length %}
-                            <span class="dam-gps-tag" style="background:#ecfeff;color:#0891b2;border-color:#a5f3fc;"><i class="fas fa-ruler"></i> {{ transect.shallow_length }} m</span>
+                            {% if transect.length %}
+                            <span class="dam-gps-tag" style="background:#ecfeff;color:#0891b2;border-color:#a5f3fc;"><i class="fas fa-ruler"></i> {{ transect.length }} m</span>
                             {% endif %}
-                            {% if not transect.shallow_start_lat and not transect.shallow_end_lat %}
+                            {% if transect.depth_m %}
+                            <span class="dam-gps-tag" style="background:#eff6ff;color:#2563eb;border-color:#bfdbfe;"><i class="fas fa-arrows-up-down"></i> {{ transect.depth_m }} m</span>
+                            {% endif %}
+                            {% if not transect.start_lat and not transect.end_lat %}
                             <span class="text-muted" style="font-size:0.82rem;"><i class="fas fa-map-pin"></i> No coordinates</span>
                             {% endif %}
                         </div>
-                    </div>
-                    <div class="col-md-6">
-                        <div class="dam-depth-header deep"><i class="fas fa-arrow-down"></i> Deep</div>
-                        <div class="d-flex flex-column gap-1">
-                            {% if transect.deep_start_lat and transect.deep_start_lng %}
-                            <span class="dam-gps-tag"><i class="fas fa-map-pin"></i> Start: {{ transect.deep_start_lat }}, {{ transect.deep_start_lng }}</span>
-                            {% endif %}
-                            {% if transect.deep_end_lat and transect.deep_end_lng %}
-                            <span class="dam-gps-tag"><i class="fas fa-flag-checkered"></i> End: {{ transect.deep_end_lat }}, {{ transect.deep_end_lng }}</span>
-                            {% endif %}
-                            {% if transect.deep_length %}
-                            <span class="dam-gps-tag" style="background:#eff6ff;color:#2563eb;border-color:#bfdbfe;"><i class="fas fa-ruler"></i> {{ transect.deep_length }} m</span>
-                            {% endif %}
-                            {% if not transect.deep_start_lat and not transect.deep_end_lat %}
-                            <span class="text-muted" style="font-size:0.82rem;"><i class="fas fa-map-pin"></i> No coordinates</span>
-                            {% endif %}
+                        <div class="d-flex flex-wrap gap-2 mt-2">
+                            <span class="dam-grade-badge" style="background:{{ transect.review_health.color }}15;color:{{ transect.review_health.color }};border:1px solid {{ transect.review_health.color }}40;">
+                                <span class="dam-grade-dot" style="background:{{ transect.review_health.color }};"></span>
+                                HCC {{ transect.review_health.label }} · {{ transect.review_cover|floatformat:2 }}%
+                            </span>
+                            <span class="dam-grade-badge" style="background:{{ transect.review_diversity.color }}15;color:{{ transect.review_diversity.color }};border:1px solid {{ transect.review_diversity.color }}40;">
+                                <span class="dam-grade-dot" style="background:{{ transect.review_diversity.color }};"></span>
+                                Diversity {{ transect.review_diversity.label }} · {{ transect.review_taus }} TAUs
+                            </span>
                         </div>
                     </div>
                 </div>
+
+                {% include 'includes/cpce_review_block.html' with transect=transect idx=forloop.counter0 %}
             </div>
         </div>
         {% endfor %}
@@ -569,7 +653,7 @@
                 <thead>
                     <tr>
                         <th>Sub Category</th>
-                        <th>Major Category</th>
+                        <th>Family</th>
                         <th>Transect</th>
                         <th>Depth</th>
                         <th>Cover %</th>
@@ -614,7 +698,7 @@
                     <tr>
                         <th>#</th>
                         <th>Sub Category</th>
-                        <th>Major Category</th>
+                        <th>Family</th>
                         <th>Cover %</th>
                         <th>Status</th>
                     </tr>
@@ -702,16 +786,12 @@ document.addEventListener('DOMContentLoaded', function() {
         {% for t in transects %}
         {
             num: {{ t.transect_number }},
-            sLat: {{ t.shallow_start_lat|default:"null" }},
-            sLng: {{ t.shallow_start_lng|default:"null" }},
-            eLat: {{ t.shallow_end_lat|default:"null" }},
-            eLng: {{ t.shallow_end_lng|default:"null" }},
-            dSLat: {{ t.deep_start_lat|default:"null" }},
-            dSLng: {{ t.deep_start_lng|default:"null" }},
-            dELat: {{ t.deep_end_lat|default:"null" }},
-            dELng: {{ t.deep_end_lng|default:"null" }},
-            sLen: {{ t.shallow_length|default:"null" }},
-            dLen: {{ t.deep_length|default:"null" }}
+            depth: '{{ t.depth }}',
+            sLat: {{ t.start_lat|default:"null" }},
+            sLng: {{ t.start_lng|default:"null" }},
+            eLat: {{ t.end_lat|default:"null" }},
+            eLng: {{ t.end_lng|default:"null" }},
+            len: {{ t.length|default:"null" }}
         }{% if not forloop.last %},{% endif %}
         {% endfor %}
     ];
@@ -752,30 +832,27 @@ document.addEventListener('DOMContentLoaded', function() {
         if (t.sLat && t.sLng && t.eLat && t.eLng) {
             pts.push([t.sLat, t.sLng], [t.eLat, t.eLng]);
         }
-        if (t.dSLat && t.dSLng && t.dELat && t.dELng) {
-            pts.push([t.dSLat, t.dSLng], [t.dELat, t.dELng]);
-        }
         var b = pts.length ? L.latLngBounds(pts) : null;
         if (b) {
             map.fitBounds(b, {padding: [70, 70], maxZoom: 18});
         }
     }
 
+    window.zoomToTransectByNum = function(num) {
+        var t = transectData.find(function(x) { return x.num === num; });
+        if (t) { zoomToTransect(t); }
+    };
+
     var bounds = [];
     transectData.forEach(function(t) {
         if (t.sLat && t.sLng && t.eLat && t.eLng) {
-            var sLabel = '<b>Transect ' + t.num + '</b> — Shallow' + (t.sLen ? '<br>' + t.sLen + ' m' : '');
-            L.polyline([[t.sLat, t.sLng], [t.eLat, t.eLng]], {color: '#06b6d4', weight: 3, opacity: 0.85, dashArray: '6,4'}).addTo(map).bindPopup(sLabel).on('click', function(){ zoomToTransect(t); });
-            L.marker([t.sLat, t.sLng], {icon: makeIcon('#0891b2', 'T' + t.num + 'S')}).addTo(map).bindPopup('<b>T' + t.num + ' Shallow Start</b>').on('click', function(){ zoomToTransect(t); });
-            L.marker([t.eLat, t.eLng], {icon: makeIcon('#0891b2', 'T' + t.num + 'E')}).addTo(map).bindPopup('<b>T' + t.num + ' Shallow End</b>').on('click', function(){ zoomToTransect(t); });
+            var depthColor = t.depth === 'deep' ? '#2563eb' : (t.depth === 'na' ? '#6c757d' : '#06b6d4');
+            var depthLabel = t.depth === 'na' ? 'N/A' : (t.depth === 'deep' ? 'Deep' : 'Shallow');
+            var label = '<b>Transect ' + t.num + '</b> — ' + depthLabel + (t.len ? '<br>' + t.len + ' m' : '');
+            L.polyline([[t.sLat, t.sLng], [t.eLat, t.eLng]], {color: depthColor, weight: 3, opacity: 0.85, dashArray: '6,4'}).addTo(map).bindPopup(label).on('click', function(){ zoomToTransect(t); });
+            L.marker([t.sLat, t.sLng], {icon: makeIcon(depthColor, 'T' + t.num + 'S')}).addTo(map).bindPopup('<b>T' + t.num + ' Start</b>').on('click', function(){ zoomToTransect(t); });
+            L.marker([t.eLat, t.eLng], {icon: makeIcon(depthColor, 'T' + t.num + 'E')}).addTo(map).bindPopup('<b>T' + t.num + ' End</b>').on('click', function(){ zoomToTransect(t); });
             bounds.push([t.sLat, t.sLng], [t.eLat, t.eLng]);
-        }
-        if (t.dSLat && t.dSLng && t.dELat && t.dELng) {
-            var dLabel = '<b>Transect ' + t.num + '</b> — Deep' + (t.dLen ? '<br>' + t.dLen + ' m' : '');
-            L.polyline([[t.dSLat, t.dSLng], [t.dELat, t.dELng]], {color: '#2563eb', weight: 3, opacity: 0.85, dashArray: '6,4'}).addTo(map).bindPopup(dLabel).on('click', function(){ zoomToTransect(t); });
-            L.marker([t.dSLat, t.dSLng], {icon: makeIcon('#1d4ed8', 'T' + t.num + 'S')}).addTo(map).bindPopup('<b>T' + t.num + ' Deep Start</b>').on('click', function(){ zoomToTransect(t); });
-            L.marker([t.dELat, t.dELng], {icon: makeIcon('#1d4ed8', 'T' + t.num + 'E')}).addTo(map).bindPopup('<b>T' + t.num + ' Deep End</b>').on('click', function(){ zoomToTransect(t); });
-            bounds.push([t.dSLat, t.dSLng], [t.dELat, t.dELng]);
         }
     });
 
@@ -792,6 +869,34 @@ document.addEventListener('DOMContentLoaded', function() {
             map.fitBounds(fb, {padding: [40, 40], maxZoom: 13});
         }
     }
+});
+</script>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    function updateCounter(sel) {
+        var counter = document.getElementById(sel.getAttribute('data-cpc-counter'));
+        if (counter) counter.textContent = (sel.selectedIndex + 1) + ' / ' + sel.options.length;
+    }
+    document.querySelectorAll('select[data-cpc-target]').forEach(function(sel) {
+        sel.addEventListener('change', function() {
+            var frame = document.getElementById(this.getAttribute('data-cpc-target'));
+            if (frame) frame.src = this.value;
+            updateCounter(this);
+        });
+        updateCounter(sel);
+    });
+    document.querySelectorAll('[data-cpc-step]').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            var sel = document.getElementById(this.getAttribute('data-cpc-select'));
+            if (!sel || !sel.options.length) return;
+            var n = sel.options.length;
+            var i = sel.selectedIndex + (Number(this.getAttribute('data-cpc-step')) || 0);
+            if (i < 0) i = n - 1;
+            if (i >= n) i = 0;
+            sel.selectedIndex = i;
+            sel.dispatchEvent(new Event('change'));
+        });
+    });
 });
 </script>
 {% endblock %}

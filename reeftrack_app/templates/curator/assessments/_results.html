@@ -72,7 +72,7 @@
                     <td><span class="am-transect-pill">{{ a.transects.count }}</span></td>
                     <td>
                         {% if a.overall_coral_cover %}
-                        <span class="am-cover {% if a.overall_coral_cover >= 65 %}excellent{% elif a.overall_coral_cover >= 45 %}good{% elif a.overall_coral_cover >= 25 %}fair{% else %}poor{% endif %}">{{ a.overall_coral_cover }}%</span>
+                        <span class="am-cover {% if a.overall_coral_cover > 44 %}excellent{% elif a.overall_coral_cover > 33 %}good{% elif a.overall_coral_cover > 22 %}fair{% else %}poor{% endif %}">{{ a.overall_coral_cover }}%</span>
                         {% else %}
                         <span class="am-nodata">—</span>
                         {% endif %}

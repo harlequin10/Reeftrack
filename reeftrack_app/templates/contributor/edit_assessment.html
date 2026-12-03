@@ -145,13 +145,13 @@
                 </div>
                 <div class="card-body">
                     <div class="row g-3">
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="form-label fw-bold">Assessment Date *</label>
                             <input type="date" class="form-control" name="assessment_date" id="assessment_date"
                                    onfocus="this.showPicker()" onkeydown="return false" style="cursor:pointer;"
                                    value="{% if form.assessment_date %}{{ form.assessment_date }}{% else %}{{ assessment.assessment_date|date:'Y-m-d' }}{% endif %}">
                         </div>
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="form-label fw-bold">Methodology</label>
                             <select class="form-select" name="methodology" id="methodology_select">
                                 {% for val, label in methodology_choices %}
@@ -163,10 +163,26 @@
                                 <option value="other" {% if meth_value == 'other' %}selected{% endif %}>Other</option>
                             </select>
                             <input type="text" class="form-control mt-2" name="methodology_other" id="methodology_other"
-                                   placeholder="Specify methodology..." style="{% if meth_value != 'other' %}display:none;{% endif %}" maxlength="100" value="{{ meth_other }}">
+                                   placeholder="e.g. Photo-Quadrat Survey" style="{% if meth_value != 'other' %}display:none;{% endif %}" maxlength="100" value="{{ meth_other }}">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold">Methodology Author</label>
+                            <select class="form-select" name="methodology_author" id="methodology_author_select">
+                                <option value="">-- Select Author --</option>
+                                {% for ma in methodology_authors %}
+                                <option value="{{ ma.name }}" {% if auth_value == ma.name %}selected{% endif %}>{{ ma.name }}</option>
+                                {% endfor %}
+                                <option value="other" {% if auth_value == 'other' %}selected{% endif %}>Other</option>
+                            </select>
+                            <input type="text" class="form-control mt-2" name="methodology_author_other" id="methodology_author_other"
+                                   placeholder="e.g. Licuanan et al. 2020" style="{% if auth_value != 'other' %}display:none;{% endif %}" maxlength="150" value="{{ auth_other }}">
+                            <div class="form-text">Only authors from approved assessments are listed. Choose Other to add a new one.</div>
                             <script>
                                 document.getElementById('methodology_select').addEventListener('change', function() {
                                     document.getElementById('methodology_other').style.display = this.value === 'other' ? 'block' : 'none';
+                                });
+                                document.getElementById('methodology_author_select').addEventListener('change', function() {
+                                    document.getElementById('methodology_author_other').style.display = this.value === 'other' ? 'block' : 'none';
                                 });
                             </script>
                         </div>
@@ -304,9 +320,7 @@
                         <label class="form-label small fw-bold"><i class="fas fa-map"></i> Transect Overview Map</label>
                         <div id="transectMap" style="height:320px; border-radius:8px; border:1px solid #dee2e6;"></div>
                         <div class="rt-legend mt-2">
-                            <small><span class="swatch" style="background:#0dcaf0;"></span><i class="fas fa-water me-1"></i> Shallow transect</small>
-                            <small><span class="swatch" style="background:#0d6efd;"></span><i class="fas fa-water me-1"></i> Deep transect</small>
-                            <small><span class="swatch" style="background:#334155;"></span> Estimated length shown live per transect</small>
+                            <small><span class="swatch" style="background:#0dcaf0;"></span><i class="fas fa-water me-1"></i> Transect</small>
                         </div>
                     </div>
 
@@ -333,97 +347,100 @@
                             </div>
                             <div class="card-body">
                                 <div class="row g-3">
-                                    <div class="col-md-6">
+                                    <div class="col-12">
                                         <div class="card h-100 border-info">
                                             <div class="card-body">
-<h6 class="text-info depth-title"><span><i class="fas fa-water me-1"></i> Shallow</span> <span id="{{ block.key }}_shallow_len" class="badge-pill" style="display:none;"></span></h6>
-                                                <div class="row g-2 mb-2">
-                                                    <div class="col-6">
-                                                        <label class="form-label small fw-bold">Start Latitude</label>
-                                                        <input type="number" step="any" min="-90" max="90" class="form-control form-control-sm coord-input" required
-                                                               name="{{ block.key }}_shallow_start_lat" value="{{ block.shallow_start_lat }}">
-                                                    </div>
-                                                    <div class="col-6">
-                                                        <label class="form-label small fw-bold">Start Longitude</label>
-                                                        <input type="number" step="any" min="-180" max="180" class="form-control form-control-sm coord-input" required
-                                                               name="{{ block.key }}_shallow_start_lng" value="{{ block.shallow_start_lng }}">
-                                                    </div>
-                                                </div>
                                                 <div class="row g-2 mb-3">
-                                                    <div class="col-6">
-                                                        <label class="form-label small fw-bold">End Latitude</label>
-                                                        <input type="number" step="any" min="-90" max="90" class="form-control form-control-sm coord-input" required
-                                                               name="{{ block.key }}_shallow_end_lat" value="{{ block.shallow_end_lat }}">
+                                                    <div class="col-md-4">
+                                                        <label class="form-label small fw-bold">Depth Zone</label>
+                                                        <select class="form-select form-select-sm" name="{{ block.key }}_depth">
+                                                            <option value="shallow" {% if block.depth == 'shallow' %}selected{% endif %}>Shallow</option>
+                                                            <option value="deep" {% if block.depth == 'deep' %}selected{% endif %}>Deep</option>
+                                                            <option value="na" {% if block.depth == 'na' %}selected{% endif %}>N/A</option>
+                                                        </select>
                                                     </div>
-                                                    <div class="col-6">
-                                                        <label class="form-label small fw-bold">End Longitude</label>
-                                                        <input type="number" step="any" min="-180" max="180" class="form-control form-control-sm coord-input" required
-                                                               name="{{ block.key }}_shallow_end_lng" value="{{ block.shallow_end_lng }}">
+                                                    <div class="col-md-4">
+                                                        <label class="form-label small fw-bold">Transect Length (m)</label>
+                                                        <input type="number" step="any" min="0" class="form-control form-control-sm"
+                                                               name="{{ block.key }}_length" placeholder="e.g. 50" value="{{ block.length }}">
                                                     </div>
-                                                </div>
-                                                <div class="row g-2 mb-3">
-                                                    <div class="col-6">
+                                                    <div class="col-md-4">
                                                         <label class="form-label small fw-bold"><i class="fas fa-arrows-up-down text-info"></i> Est. Depth (m)</label>
                                                         <input type="number" step="any" min="0" max="500" class="form-control form-control-sm"
-                                                               name="{{ block.key }}_shallow_depth" placeholder="e.g. 5" value="{{ block.shallow_depth }}">
+                                                               name="{{ block.key }}_depth_m" placeholder="e.g. 5" value="{{ block.depth_m }}">
                                                     </div>
                                                 </div>
-                                                <label class="form-label small fw-bold"><i class="fas fa-file-excel text-success me-1"></i>CPCe Excel File</label>
-                                                {% if block.shallow_excel_name %}
-                                                <div class="rt-file-name mb-1"><i class="fas fa-check-circle"></i> {{ block.shallow_excel_name }}</div>
-                                                <div class="form-text mb-1">Upload a new file to replace it.</div>
-                                                {% endif %}
-                                                <input type="file" class="form-control form-control-sm rt-upload-tile" name="{{ block.key }}_shallow_excel" accept=".xlsx,.xls">
-                                                <a href="/static/files/sample_cpc_format.xlsx" download class="text-success fw-bold" style="font-size:0.8rem;">
-                                                    <i class="fas fa-download"></i> Download sample CPCe format
-                                                </a>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div class="col-md-6">
-                                        <div class="card h-100 border-primary">
-                                            <div class="card-body">
-                                                <h6 class="text-primary depth-title"><span><i class="fas fa-water me-1"></i> Deep</span> <span id="{{ block.key }}_deep_len" class="badge-pill" style="display:none;"></span></h6>
-                                                <div class="row g-2 mb-2">
-                                                    <div class="col-6">
+                                                <div class="row g-2 mb-3">
+                                                    <div class="col-6 col-md-3">
                                                         <label class="form-label small fw-bold">Start Latitude</label>
                                                         <input type="number" step="any" min="-90" max="90" class="form-control form-control-sm coord-input" required
-                                                               name="{{ block.key }}_deep_start_lat" value="{{ block.deep_start_lat }}">
+                                                               name="{{ block.key }}_start_lat" value="{{ block.start_lat }}">
                                                     </div>
-                                                    <div class="col-6">
+                                                    <div class="col-6 col-md-3">
                                                         <label class="form-label small fw-bold">Start Longitude</label>
                                                         <input type="number" step="any" min="-180" max="180" class="form-control form-control-sm coord-input" required
-                                                               name="{{ block.key }}_deep_start_lng" value="{{ block.deep_start_lng }}">
+                                                               name="{{ block.key }}_start_lng" value="{{ block.start_lng }}">
                                                     </div>
-                                                </div>
-                                                <div class="row g-2 mb-3">
-                                                    <div class="col-6">
+                                                    <div class="col-6 col-md-3">
                                                         <label class="form-label small fw-bold">End Latitude</label>
                                                         <input type="number" step="any" min="-90" max="90" class="form-control form-control-sm coord-input" required
-                                                               name="{{ block.key }}_deep_end_lat" value="{{ block.deep_end_lat }}">
+                                                               name="{{ block.key }}_end_lat" value="{{ block.end_lat }}">
                                                     </div>
-                                                    <div class="col-6">
+                                                    <div class="col-6 col-md-3">
                                                         <label class="form-label small fw-bold">End Longitude</label>
                                                         <input type="number" step="any" min="-180" max="180" class="form-control form-control-sm coord-input" required
-                                                               name="{{ block.key }}_deep_end_lng" value="{{ block.deep_end_lng }}">
-                                                    </div>
-                                                </div>
-                                                <div class="row g-2 mb-3">
-                                                    <div class="col-6">
-                                                        <label class="form-label small fw-bold"><i class="fas fa-arrows-up-down text-primary"></i> Est. Depth (m)</label>
-                                                        <input type="number" step="any" min="0" max="500" class="form-control form-control-sm"
-                                                               name="{{ block.key }}_deep_depth" placeholder="e.g. 10" value="{{ block.deep_depth }}">
+                                                               name="{{ block.key }}_end_lng" value="{{ block.end_lng }}">
                                                     </div>
                                                 </div>
                                                 <label class="form-label small fw-bold"><i class="fas fa-file-excel text-success me-1"></i>CPCe Excel File</label>
-                                                {% if block.deep_excel_name %}
-                                                <div class="rt-file-name mb-1"><i class="fas fa-check-circle"></i> {{ block.deep_excel_name }}</div>
+                                                {% if block.excel_name %}
+                                                <div class="rt-file-name mb-1"><i class="fas fa-check-circle"></i> {{ block.excel_name }}</div>
                                                 <div class="form-text mb-1">Upload a new file to replace it.</div>
                                                 {% endif %}
-                                                <input type="file" class="form-control form-control-sm rt-upload-tile" name="{{ block.key }}_deep_excel" accept=".xlsx,.xls">
-                                                <a href="/static/files/sample_cpc_format.xlsx" download class="text-success fw-bold" style="font-size:0.8rem;">
+                                                <input type="file" class="form-control form-control-sm rt-upload-tile" name="{{ block.key }}_excel" accept=".xlsx,.xls">
+                                                <div class="mt-2 rt-sheet-picker" style="display:none;">
+                                                    <label class="form-label small fw-bold"><i class="fas fa-table-list text-info me-1"></i>Which sheet is this transect?</label>
+                                                    <select class="form-select form-select-sm" name="{{ block.key }}_sheet" data-sheet-select>
+                                                        {% if block.sheet_name %}<option value="{{ block.sheet_name }}" selected>{{ block.sheet_name }} (current)</option>{% else %}<option value="">Auto-detect</option>{% endif %}
+                                                    </select>
+                                                </div>
+                                                <a href="/static/files/sample_cpc_format.xlsx?v=2" download class="text-success fw-bold" style="font-size:0.8rem;">
                                                     <i class="fas fa-download"></i> Download sample CPCe format
                                                 </a>
+
+                                                <label class="form-label small fw-bold mt-3">
+                                                    <i class="fas fa-file-alt text-success me-1"></i>CPCe Source Files (.cpc)
+                                                </label>
+                                                <div class="form-text mb-1">
+                                                    {% if block.cpce_count %}
+                                                        Current: <strong class="{% if block.cpce_count == 50 %}text-success{% else %}text-danger{% endif %}">{{ block.cpce_count }}/50</strong> .cpc files
+                                                        {% if block.cpce_image_count %}&middot; {{ block.cpce_image_count }} original image{{ block.cpce_image_count|pluralize }}{% endif %}.
+                                                        {% if block.cpce_count == 50 %}Leave empty to keep them, or select exactly 50 files to replace the whole set.{% else %}Upload a set of exactly 50 .cpc files.{% endif %}
+                                                    {% else %}
+                                                        Upload exactly <strong>50 CPCe <code>.cpc</code> files</strong> for this transect.
+                                                    {% endif %}
+                                                </div>
+                                                {% if block.cpce_names %}
+                                                <details class="mb-2"><summary class="small text-muted">Show current .cpc names</summary>
+                                                    <ol class="small mb-0" style="max-height:160px;overflow:auto;">
+                                                        {% for name in block.cpce_names %}<li>{{ name }}</li>{% endfor %}
+                                                    </ol>
+                                                </details>
+                                                {% endif %}
+                                                <input type="file" class="form-control form-control-sm rt-upload-tile"
+                                                       name="{{ block.key }}_cpce_cpc" accept=".cpc" multiple>
+                                                <div class="mt-1">
+                                                    <span class="small fw-bold" data-cpc-count></span>
+                                                    <ul class="small mb-0" data-cpc-selected style="max-height:140px;overflow:auto;"></ul>
+                                                </div>
+
+                                                <label class="form-label small fw-bold mt-3">
+                                                    <i class="fas fa-image text-success me-1"></i>Original CPCe Images
+                                                </label>
+                                                <input type="file" class="form-control form-control-sm rt-upload-tile"
+                                                       name="{{ block.key }}_cpce_images" accept=".jpg,.jpeg,.png" multiple>
+                                                <div class="form-text">Optional. Upload the source photos (e.g. <code>PA280381.JPG</code>) so each <code>.cpc</code> can show its photo with the CPCe point overlay. Matched by filename.</div>
+                                                <ul class="small mb-0 mt-1" data-cpce-img-selected style="max-height:140px;overflow:auto;"></ul>
                                             </div>
                                         </div>
                                     </div>
@@ -463,89 +480,81 @@
                     </div>
                     <div class="card-body">
                         <div class="row g-3">
-                            <div class="col-md-6">
+                            <div class="col-12">
                                 <div class="card h-100 border-info">
                                     <div class="card-body">
-                                        <h6 class="text-info depth-title"><span><i class="fas fa-water me-1"></i> Shallow</span> <span id="__KEY___shallow_len" class="badge-pill" style="display:none;"></span></h6>
-                                        <div class="row g-2 mb-2">
-                                            <div class="col-6">
-                                                <label class="form-label small fw-bold">Start Latitude</label>
-                                                <input type="number" step="any" min="-90" max="90" class="form-control form-control-sm coord-input" required
-                                                       name="__KEY___shallow_start_lat">
-                                            </div>
-                                            <div class="col-6">
-                                                <label class="form-label small fw-bold">Start Longitude</label>
-                                                <input type="number" step="any" min="-180" max="180" class="form-control form-control-sm coord-input" required
-                                                       name="__KEY___shallow_start_lng">
-                                            </div>
-                                        </div>
                                         <div class="row g-2 mb-3">
-                                            <div class="col-6">
-                                                <label class="form-label small fw-bold">End Latitude</label>
-                                                <input type="number" step="any" min="-90" max="90" class="form-control form-control-sm coord-input" required
-                                                       name="__KEY___shallow_end_lat">
+                                            <div class="col-md-4">
+                                                <label class="form-label small fw-bold">Depth Zone</label>
+                                                <select class="form-select form-select-sm" name="__KEY___depth">
+                                                    <option value="shallow">Shallow</option>
+                                                    <option value="deep">Deep</option>
+                                                    <option value="na">N/A</option>
+                                                </select>
                                             </div>
-                                            <div class="col-6">
-                                                <label class="form-label small fw-bold">End Longitude</label>
-                                                <input type="number" step="any" min="-180" max="180" class="form-control form-control-sm coord-input" required
-                                                       name="__KEY___shallow_end_lng">
+                                            <div class="col-md-4">
+                                                <label class="form-label small fw-bold">Transect Length (m)</label>
+                                                <input type="number" step="any" min="0" class="form-control form-control-sm"
+                                                       name="__KEY___length" placeholder="e.g. 50">
                                             </div>
-                                        </div>
-                                        <div class="row g-2 mb-3">
-                                            <div class="col-6">
+                                            <div class="col-md-4">
                                                 <label class="form-label small fw-bold"><i class="fas fa-arrows-up-down text-info"></i> Est. Depth (m)</label>
                                                 <input type="number" step="any" min="0" max="500" class="form-control form-control-sm"
-                                                       name="__KEY___shallow_depth" placeholder="e.g. 5">
+                                                       name="__KEY___depth_m" placeholder="e.g. 5">
                                             </div>
                                         </div>
-                                        <label class="form-label small fw-bold"><i class="fas fa-file-excel text-success me-1"></i>CPCe Excel File *</label>
-                                        <input type="file" class="form-control form-control-sm rt-upload-tile" name="__KEY___shallow_excel" accept=".xlsx,.xls">
-                                        <a href="/static/files/sample_cpc_format.xlsx" download class="text-success fw-bold" style="font-size:0.8rem;">
-                                            <i class="fas fa-download"></i> Download sample CPCe format
-                                        </a>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="col-md-6">
-                                <div class="card h-100 border-primary">
-                                    <div class="card-body">
-                                        <h6 class="text-primary depth-title"><span><i class="fas fa-water me-1"></i> Deep</span> <span id="__KEY___deep_len" class="badge-pill" style="display:none;"></span></h6>
-                                        <div class="row g-2 mb-2">
-                                            <div class="col-6">
+                                        <div class="row g-2 mb-3">
+                                            <div class="col-6 col-md-3">
                                                 <label class="form-label small fw-bold">Start Latitude</label>
                                                 <input type="number" step="any" min="-90" max="90" class="form-control form-control-sm coord-input" required
-                                                       name="__KEY___deep_start_lat">
+                                                       name="__KEY___start_lat">
                                             </div>
-                                            <div class="col-6">
+                                            <div class="col-6 col-md-3">
                                                 <label class="form-label small fw-bold">Start Longitude</label>
                                                 <input type="number" step="any" min="-180" max="180" class="form-control form-control-sm coord-input" required
-                                                       name="__KEY___deep_start_lng">
+                                                       name="__KEY___start_lng">
                                             </div>
-                                        </div>
-                                        <div class="row g-2 mb-3">
-                                            <div class="col-6">
+                                            <div class="col-6 col-md-3">
                                                 <label class="form-label small fw-bold">End Latitude</label>
                                                 <input type="number" step="any" min="-90" max="90" class="form-control form-control-sm coord-input" required
-                                                       name="__KEY___deep_end_lat">
+                                                       name="__KEY___end_lat">
                                             </div>
-                                            <div class="col-6">
+                                            <div class="col-6 col-md-3">
                                                 <label class="form-label small fw-bold">End Longitude</label>
                                                 <input type="number" step="any" min="-180" max="180" class="form-control form-control-sm coord-input" required
-                                                       name="__KEY___deep_end_lng">
-                                            </div>
-                                        </div>
-                                        <div class="row g-2 mb-3">
-                                            <div class="col-6">
-                                                <label class="form-label small fw-bold"><i class="fas fa-arrows-up-down text-primary"></i> Est. Depth (m)</label>
-                                                <input type="number" step="any" min="0" max="500" class="form-control form-control-sm"
-                                                       name="__KEY___deep_depth" placeholder="e.g. 10">
+                                                       name="__KEY___end_lng">
                                             </div>
                                         </div>
                                         <label class="form-label small fw-bold"><i class="fas fa-file-excel text-success me-1"></i>CPCe Excel File *</label>
-                                        <input type="file" class="form-control form-control-sm rt-upload-tile" name="__KEY___deep_excel" accept=".xlsx,.xls">
-                                        <a href="/static/files/sample_cpc_format.xlsx" download class="text-success fw-bold" style="font-size:0.8rem;">
+                                        <input type="file" class="form-control form-control-sm rt-upload-tile" name="__KEY___excel" accept=".xlsx,.xls">
+                                        <div class="mt-2 rt-sheet-picker" style="display:none;">
+                                            <label class="form-label small fw-bold"><i class="fas fa-table-list text-info me-1"></i>Which sheet is this transect?</label>
+                                            <select class="form-select form-select-sm" name="__KEY___sheet" data-sheet-select>
+                                                <option value="">Auto-detect</option>
+                                            </select>
+                                        </div>
+                                        <a href="/static/files/sample_cpc_format.xlsx?v=2" download class="text-success fw-bold" style="font-size:0.8rem;">
                                             <i class="fas fa-download"></i> Download sample CPCe format
                                         </a>
+
+                                        <label class="form-label small fw-bold mt-3">
+                                            <i class="fas fa-file-alt text-success me-1"></i>CPCe Source Files (.cpc)
+                                        </label>
+                                        <div class="form-text mb-1">Upload exactly <strong>50 CPCe <code>.cpc</code> files</strong> for this transect.</div>
+                                        <input type="file" class="form-control form-control-sm rt-upload-tile"
+                                               name="__KEY___cpce_cpc" accept=".cpc" multiple>
+                                        <div class="mt-1">
+                                            <span class="small fw-bold" data-cpc-count></span>
+                                            <ul class="small mb-0" data-cpc-selected style="max-height:140px;overflow:auto;"></ul>
+                                        </div>
+
+                                        <label class="form-label small fw-bold mt-3">
+                                            <i class="fas fa-image text-success me-1"></i>Original CPCe Images
+                                        </label>
+                                        <input type="file" class="form-control form-control-sm rt-upload-tile"
+                                               name="__KEY___cpce_images" accept=".jpg,.jpeg,.png" multiple>
+                                        <div class="form-text">Optional. Upload the source photos so each <code>.cpc</code> can show its photo with the CPCe point overlay.</div>
+                                        <ul class="small mb-0 mt-1" data-cpce-img-selected style="max-height:140px;overflow:auto;"></ul>
                                     </div>
                                 </div>
                             </div>
@@ -617,7 +626,6 @@ window.addNewTransect = function() {
     container.insertAdjacentHTML('beforeend', html);
     updateCount();
     refreshMap();
-    updateLengths();
 };
 
 window.toggleRemove = function(cb) {
@@ -642,8 +650,7 @@ var lastMatched = {};
 
 function collectBlockCoords(block) {
     var key = block.dataset.key;
-    var fields = ['shallow_start_lat','shallow_start_lng','shallow_end_lat','shallow_end_lng',
-                  'deep_start_lat','deep_start_lng','deep_end_lat','deep_end_lng'];
+    var fields = ['start_lat','start_lng','end_lat','end_lng'];
     var vals = {};
     fields.forEach(function(f) {
         var el = document.querySelector('[name="' + key + '_' + f + '"]');
@@ -698,6 +705,51 @@ document.addEventListener('input', function(e) {
     }
 });
 
+// ==================== CPCe SHEET PICKER ====================
+document.addEventListener('change', function(e) {
+    var input = e.target;
+    if (!input || input.type !== 'file' || !/(^|_)excel$/.test(input.name)) return;
+    var block = input.closest('.transect-block');
+    if (!block) return;
+    var picker = block.querySelector('.rt-sheet-picker');
+    var select = block.querySelector('[data-sheet-select]');
+    if (!picker || !select) return;
+    var file = input.files && input.files[0];
+    if (!file) { picker.style.display = 'none'; return; }
+    picker.style.display = '';
+    select.disabled = true;
+    var previous = select.value;
+    select.innerHTML = '<option value="">Reading sheets&hellip;</option>';
+    var fd = new FormData();
+    fd.append('excel', file);
+    var tokenEl = document.querySelector('#editForm [name=csrfmiddlewaretoken]');
+    var headers = {};
+    if (tokenEl) headers['X-CSRFToken'] = tokenEl.value;
+    fetch('/assessment/cpce-sheets/', {method: 'POST', headers: headers, body: fd})
+        .then(function(r) { return r.json().then(function(d) { return {ok: r.ok, data: d}; }); })
+        .then(function(res) {
+            select.disabled = false;
+            if (!res.ok || !res.data.sheets || res.data.sheets.length === 0) {
+                select.innerHTML = '<option value="">Auto-detect</option>';
+                return;
+            }
+            select.innerHTML = '';
+            res.data.sheets.forEach(function(s) {
+                var opt = document.createElement('option');
+                opt.value = s.name;
+                opt.textContent = s.name + (s.has_summary ? ' — CPCe summary' : '');
+                select.appendChild(opt);
+            });
+            var names = res.data.sheets.map(function(s) { return s.name; });
+            if (previous && names.indexOf(previous) !== -1) select.value = previous;
+            else if (res.data.suggested) select.value = res.data.suggested;
+        })
+        .catch(function() {
+            select.disabled = false;
+            select.innerHTML = '<option value="">Auto-detect</option>';
+        });
+});
+
 document.addEventListener('click', function(e) {
     var useBtn = e.target.closest('.ref-match-use-btn');
     if (useBtn) {
@@ -705,14 +757,12 @@ document.addEventListener('click', function(e) {
         var key = block.dataset.key;
         var ref = lastMatched[key];
         if (!ref) return;
-        var fields = ['shallow_start_lat','shallow_start_lng','shallow_end_lat','shallow_end_lng',
-                      'deep_start_lat','deep_start_lng','deep_end_lat','deep_end_lng'];
+        var fields = ['start_lat','start_lng','end_lat','end_lng'];
         fields.forEach(function(f) {
             var el = document.querySelector('[name="' + key + '_' + f + '"]');
             if (el && ref[f]) el.value = ref[f];
         });
         refreshMap();
-        updateLengths();
         var alertEl = document.getElementById(key + '_refMatchAlert');
         alertEl.classList.remove('alert-warning');
         alertEl.classList.add('alert-success');
@@ -1112,14 +1162,10 @@ function getTransectData() {
             return parseFloat(v.value);
         }
         data.push({
-            sLat: num(key + '_shallow_start_lat'),
-            sLng: num(key + '_shallow_start_lng'),
-            eLat: num(key + '_shallow_end_lat'),
-            eLng: num(key + '_shallow_end_lng'),
-            dSLat: num(key + '_deep_start_lat'),
-            dSLng: num(key + '_deep_start_lng'),
-            dELat: num(key + '_deep_end_lat'),
-            dELng: num(key + '_deep_end_lng')
+            sLat: num(key + '_start_lat'),
+            sLng: num(key + '_start_lng'),
+            eLat: num(key + '_end_lat'),
+            eLng: num(key + '_end_lng')
         });
     });
     return data;
@@ -1131,48 +1177,10 @@ function zoomToTransect(t) {
     if (t.sLat && t.sLng && t.eLat && t.eLng) {
         pts.push([t.sLat, t.sLng], [t.eLat, t.eLng]);
     }
-    if (t.dSLat && t.dSLng && t.dELat && t.dELng) {
-        pts.push([t.dSLat, t.dSLng], [t.dELat, t.dELng]);
-    }
     var b = pts.length ? L.latLngBounds(pts) : null;
     if (b) {
         map.fitBounds(b, {padding: [70, 70], maxZoom: 18});
     }
-}
-
-function updateLengths() {
-    container.querySelectorAll('.transect-block').forEach(function(block) {
-        var key = block.getAttribute('data-key');
-        if (!key) return;
-        ['shallow', 'deep'].forEach(function(depth) {
-            var el = block.querySelector('[id="' + key + '_' + depth + '_len"]');
-            if (!el) return;
-            function num(name) {
-                var input = block.querySelector('[name="' + name + '"]');
-                if (!input || input.value === '' || isNaN(input.value)) return null;
-                return parseFloat(input.value);
-            }
-            var lat1 = num(key + '_' + depth + '_start_lat');
-            var lng1 = num(key + '_' + depth + '_start_lng');
-            var lat2 = num(key + '_' + depth + '_end_lat');
-            var lng2 = num(key + '_' + depth + '_end_lng');
-            if (lat1 !== null && lng1 !== null && lat2 !== null && lng2 !== null) {
-                var R = 6371000;
-                var phi1 = lat1 * Math.PI / 180, phi2 = lat2 * Math.PI / 180;
-                var dphi = (lat2 - lat1) * Math.PI / 180;
-                var dlam = (lng2 - lng1) * Math.PI / 180;
-                var a = Math.sin(dphi / 2) * Math.sin(dphi / 2) + Math.cos(phi1) * Math.cos(phi2) * Math.sin(dlam / 2) * Math.sin(dlam / 2);
-                var v = (R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(1);
-                var parts = v.split('.');
-                parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-                el.textContent = parts.join('.') + ' m';
-                el.style.display = '';
-            } else {
-                el.textContent = '';
-                el.style.display = 'none';
-            }
-        });
-    });
 }
 
 window.refreshMap = function() {
@@ -1200,11 +1208,6 @@ window.refreshMap = function() {
             L.marker([t.sLat, t.sLng], {icon: L.divIcon({className: '', html: '<div style="width:18px;height:18px;border-radius:50%;background:#0dcaf0;color:#fff;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff;">S</div>', iconSize: [18, 18], iconAnchor: [9, 9]})}).addTo(layerGroup).on('click', function(){ zoomToTransect(t); });
             bounds.push([t.sLat, t.sLng], [t.eLat, t.eLng]);
         }
-        if (t.dSLat && t.dSLng && t.dELat && t.dELng) {
-            L.polyline([[t.dSLat, t.dSLng], [t.dELat, t.dELng]], {color: '#0d6efd', weight: 4, opacity: 0.9}).addTo(layerGroup).on('click', function(){ zoomToTransect(t); });
-            L.marker([t.dSLat, t.dSLng], {icon: L.divIcon({className: '', html: '<div style="width:18px;height:18px;border-radius:50%;background:#0d6efd;color:#fff;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff;">D</div>', iconSize: [18, 18], iconAnchor: [9, 9]})}).addTo(layerGroup).on('click', function(){ zoomToTransect(t); });
-            bounds.push([t.dSLat, t.dSLng], [t.dELat, t.dELng]);
-        }
     });
     if (bounds.length === 1) {
         map.setView(bounds[0], 16);
@@ -1228,7 +1231,6 @@ container.addEventListener('click', function(e) {
 
 document.addEventListener('input', function(e) {
     if (e.target.classList.contains('coord-input')) {
-        updateLengths();
         clearTimeout(e.target._rtTimer);
         e.target._rtTimer = setTimeout(refreshMap, 400);
     }
@@ -1236,7 +1238,39 @@ document.addEventListener('input', function(e) {
 
 refreshMap();
 updateCount();
-updateLengths();
 })();
+</script>
+<script>
+// Show which .cpc / image files are selected, live, per transect (like the upload preview).
+document.addEventListener('change', function (e) {
+    var input = e.target;
+    if (!input || !input.files) return;
+    var block = input.closest('.transect-block');
+    if (!block) return;
+
+    function fill(ul, files, labelFn) {
+        if (!ul) return;
+        ul.innerHTML = '';
+        Array.prototype.forEach.call(files, function (f) {
+            var li = document.createElement('li');
+            li.textContent = labelFn(f);
+            ul.appendChild(li);
+        });
+    }
+
+    var name = input.name || '';
+    if (/_cpce_cpc$/.test(name)) {
+        var files = Array.prototype.slice.call(input.files);
+        var countEl = block.querySelector('[data-cpc-count]');
+        var n = files.length;
+        if (countEl) {
+            countEl.textContent = n ? (n + ' of 50 selected' + (n === 50 ? ' — ok' : '')) : '';
+            countEl.style.color = (n === 50) ? '#15803d' : (n ? '#b45309' : '');
+        }
+        fill(block.querySelector('[data-cpc-selected]'), files, function (f) { return f.name; });
+    } else if (/_cpce_images$/.test(name)) {
+        fill(block.querySelector('[data-cpce-img-selected]'), input.files, function (f) { return f.name; });
+    }
+});
 </script>
 {% endblock %}

@@ -311,7 +311,7 @@ document.addEventListener('DOMContentLoaded', function(){
                             <span><strong>{{ a.overall_coral_cover }}%</strong></span>
                         </div>
                         <div class="hp-assess-cover-bar">
-                            <div class="hp-assess-cover-fill" style="width:{{ a.overall_coral_cover }}%;background:{% if a.overall_coral_cover >= 50 %}#059669{% elif a.overall_coral_cover >= 25 %}#2563eb{% elif a.overall_coral_cover >= 10 %}#d97706{% else %}#dc2626{% endif %};"></div>
+                            <div class="hp-assess-cover-fill" style="width:{{ a.overall_coral_cover }}%;background:{% if a.overall_coral_cover > 44 %}#059669{% elif a.overall_coral_cover > 33 %}#2563eb{% elif a.overall_coral_cover > 22 %}#d97706{% else %}#dc2626{% endif %};"></div>
                         </div>
                     </div>
                     {% endif %}

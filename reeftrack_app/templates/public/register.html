@@ -179,6 +179,17 @@
                     </div>
                 </div>
 
+                <div class="reg-field">
+                    <label for="id_trainer">Who's the trainer</label>
+                    <div class="reg-field-input">
+                        {{ form.trainer }}
+                        {% if form.trainer.errors %}
+                        <div class="reg-field-error"><i class="fas fa-exclamation-circle"></i> {{ form.trainer.errors.0 }}</div>
+                        {% endif %}
+                        <div class="reg-field-hint">Leave blank if none.</div>
+                    </div>
+                </div>
+
                 <div class="reg-section-label" style="margin-top:.5rem;"><i class="fas fa-envelope"></i> Account Credentials</div>
 
                 <div class="reg-field">

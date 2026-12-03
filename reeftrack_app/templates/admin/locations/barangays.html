@@ -173,10 +173,9 @@
                         <thead class="table-light">
                             <tr>
                                 <th>Ref #</th>
-                                <th>Shallow Start</th>
-                                <th>Shallow End</th>
-                                <th>Deep Start</th>
-                                <th>Deep End</th>
+                                <th>Depth</th>
+                                <th>Start</th>
+                                <th>End</th>
                                 <th>Source</th>
                                 <th>Actions</th>
                             </tr>
@@ -185,10 +184,9 @@
                             {% for t in coords %}
                             <tr>
                                 <td><strong>{{ forloop.counter }}</strong></td>
-                                <td>{% if t.shallow_start_lat and t.shallow_start_lng %}{{ t.shallow_start_lat }}, {{ t.shallow_start_lng }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
-                                <td>{% if t.shallow_end_lat and t.shallow_end_lng %}{{ t.shallow_end_lat }}, {{ t.shallow_end_lng }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
-                                <td>{% if t.deep_start_lat and t.deep_start_lng %}{{ t.deep_start_lat }}, {{ t.deep_start_lng }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
-                                <td>{% if t.deep_end_lat and t.deep_end_lng %}{{ t.deep_end_lat }}, {{ t.deep_end_lng }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                                <td>{{ t.get_depth_display }}</td>
+                                <td>{% if t.start_lat and t.start_lng %}{{ t.start_lat }}, {{ t.start_lng }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                                <td>{% if t.end_lat and t.end_lng %}{{ t.end_lat }}, {{ t.end_lng }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
                                 <td>
                                     {% if t.source == 'assessment' %}
                                     <span class="badge bg-info"><i class="fas fa-file-alt"></i> Assessment</span>
@@ -217,7 +215,7 @@
                             </tr>
                             {% empty %}
                             <tr>
-                                <td colspan="7" class="text-center text-muted py-3">
+                                <td colspan="6" class="text-center text-muted py-3">
                                     <i class="fas fa-map-pin"></i> No reference coordinates saved yet.
                                 </td>
                             </tr>
@@ -253,35 +251,29 @@
                 <div class="modal-body">
                     <div class="row g-3">
                         <div class="col-md-6">
-                            <label class="form-label fw-bold">Shallow Start</label>
+                            <label class="form-label fw-bold">Depth</label>
+                            <select name="depth" class="form-select" required>
+                                <option value="shallow">Shallow</option>
+                                <option value="deep">Deep</option>
+                                <option value="na">N/A</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold">Start</label>
                             <div class="input-group">
-                                <input type="number" step="any" min="-90" max="90" required class="form-control" name="shallow_start_lat" placeholder="Latitude">
-                                <input type="number" step="any" min="-180" max="180" required class="form-control" name="shallow_start_lng" placeholder="Longitude">
+                                <input type="number" step="any" min="-90" max="90" required class="form-control" name="start_lat" placeholder="Latitude">
+                                <input type="number" step="any" min="-180" max="180" required class="form-control" name="start_lng" placeholder="Longitude">
                             </div>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label fw-bold">Shallow End</label>
+                            <label class="form-label fw-bold">End</label>
                             <div class="input-group">
-                                <input type="number" step="any" min="-90" max="90" required class="form-control" name="shallow_end_lat" placeholder="Latitude">
-                                <input type="number" step="any" min="-180" max="180" required class="form-control" name="shallow_end_lng" placeholder="Longitude">
-                            </div>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold">Deep Start</label>
-                            <div class="input-group">
-                                <input type="number" step="any" min="-90" max="90" required class="form-control" name="deep_start_lat" placeholder="Latitude">
-                                <input type="number" step="any" min="-180" max="180" required class="form-control" name="deep_start_lng" placeholder="Longitude">
-                            </div>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold">Deep End</label>
-                            <div class="input-group">
-                                <input type="number" step="any" min="-90" max="90" required class="form-control" name="deep_end_lat" placeholder="Latitude">
-                                <input type="number" step="any" min="-180" max="180" required class="form-control" name="deep_end_lng" placeholder="Longitude">
+                                <input type="number" step="any" min="-90" max="90" required class="form-control" name="end_lat" placeholder="Latitude">
+                                <input type="number" step="any" min="-180" max="180" required class="form-control" name="end_lng" placeholder="Longitude">
                             </div>
                         </div>
                     </div>
-                    <small class="text-muted">All 8 coordinate fields are required. Contributors will assign transect numbers when using this reference.</small>
+                    <small class="text-muted">All coordinate fields are required. Contributors will assign transect numbers when using this reference.</small>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
@@ -309,31 +301,25 @@
                 <div class="modal-body">
                     <div class="row g-3">
                         <div class="col-md-6">
-                            <label class="form-label fw-bold">Shallow Start</label>
+                            <label class="form-label fw-bold">Depth</label>
+                            <select name="depth" class="form-select" required>
+                                <option value="shallow" {% if t.depth == 'shallow' %}selected{% endif %}>Shallow</option>
+                                <option value="deep" {% if t.depth == 'deep' %}selected{% endif %}>Deep</option>
+                                <option value="na" {% if t.depth == 'na' %}selected{% endif %}>N/A</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold">Start</label>
                             <div class="input-group">
-                                <input type="number" step="any" min="-90" max="90" required class="form-control" name="shallow_start_lat" value="{{ t.shallow_start_lat|default:'' }}" placeholder="Latitude">
-                                <input type="number" step="any" min="-180" max="180" required class="form-control" name="shallow_start_lng" value="{{ t.shallow_start_lng|default:'' }}" placeholder="Longitude">
+                                <input type="number" step="any" min="-90" max="90" required class="form-control" name="start_lat" value="{{ t.start_lat|default:'' }}" placeholder="Latitude">
+                                <input type="number" step="any" min="-180" max="180" required class="form-control" name="start_lng" value="{{ t.start_lng|default:'' }}" placeholder="Longitude">
                             </div>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label fw-bold">Shallow End</label>
+                            <label class="form-label fw-bold">End</label>
                             <div class="input-group">
-                                <input type="number" step="any" min="-90" max="90" required class="form-control" name="shallow_end_lat" value="{{ t.shallow_end_lat|default:'' }}" placeholder="Latitude">
-                                <input type="number" step="any" min="-180" max="180" required class="form-control" name="shallow_end_lng" value="{{ t.shallow_end_lng|default:'' }}" placeholder="Longitude">
-                            </div>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold">Deep Start</label>
-                            <div class="input-group">
-                                <input type="number" step="any" min="-90" max="90" required class="form-control" name="deep_start_lat" value="{{ t.deep_start_lat|default:'' }}" placeholder="Latitude">
-                                <input type="number" step="any" min="-180" max="180" required class="form-control" name="deep_start_lng" value="{{ t.deep_start_lng|default:'' }}" placeholder="Longitude">
-                            </div>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold">Deep End</label>
-                            <div class="input-group">
-                                <input type="number" step="any" min="-90" max="90" required class="form-control" name="deep_end_lat" value="{{ t.deep_end_lat|default:'' }}" placeholder="Latitude">
-                                <input type="number" step="any" min="-180" max="180" required class="form-control" name="deep_end_lng" value="{{ t.deep_end_lng|default:'' }}" placeholder="Longitude">
+                                <input type="number" step="any" min="-90" max="90" required class="form-control" name="end_lat" value="{{ t.end_lat|default:'' }}" placeholder="Latitude">
+                                <input type="number" step="any" min="-180" max="180" required class="form-control" name="end_lng" value="{{ t.end_lng|default:'' }}" placeholder="Longitude">
                             </div>
                         </div>
                     </div>
@@ -510,7 +496,6 @@ function waitForVisible(el, cb) {
 
 function drawTransectsOnMap(map, transects, startNum, boundary) {
     var sIcon = L.divIcon({className:'',html:'<div style="background:#0dcaf0;color:#000;font-weight:bold;width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4);">S</div>',iconSize:[22,22],iconAnchor:[11,11]});
-    var dIcon = L.divIcon({className:'',html:'<div style="background:#0d6efd;color:#fff;font-weight:bold;width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4);">D</div>',iconSize:[22,22],iconAnchor:[11,11]});
     var bounds = [];
     if (boundary) {
         var bl = L.geoJSON(boundary, {style:{color:'#b45309',weight:2.4,opacity:0.95,fillColor:'#f59e0b',fillOpacity:0.12}}).addTo(map);
@@ -518,10 +503,8 @@ function drawTransectsOnMap(map, transects, startNum, boundary) {
     }
     transects.forEach(function(t, i) {
         var num = (startNum || 1) + i;
-        if (t.sLat && t.sLng) { L.marker([t.sLat,t.sLng],{icon:sIcon}).addTo(map).bindPopup('Ref '+num+' — Shallow Start'); bounds.push([t.sLat,t.sLng]); }
-        if (t.eLat && t.eLng) { L.marker([t.eLat,t.eLng],{icon:sIcon}).addTo(map).bindPopup('Ref '+num+' — Shallow End'); bounds.push([t.eLat,t.eLng]); if(t.sLat&&t.sLng) L.polyline([[t.sLat,t.sLng],[t.eLat,t.eLng]],{color:'#0dcaf0',weight:3}).addTo(map); }
-        if (t.dSLat && t.dSLng) { L.marker([t.dSLat,t.dSLng],{icon:dIcon}).addTo(map).bindPopup('Ref '+num+' — Deep Start'); bounds.push([t.dSLat,t.dSLng]); }
-        if (t.dELat && t.dELng) { L.marker([t.dELat,t.dELng],{icon:dIcon}).addTo(map).bindPopup('Ref '+num+' — Deep End'); bounds.push([t.dELat,t.dELng]); if(t.dSLat&&t.dSLng) L.polyline([[t.dSLat,t.dSLng],[t.dELat,t.dELng]],{color:'#0d6efd',weight:3}).addTo(map); }
+        if (t.sLat && t.sLng) { L.marker([t.sLat,t.sLng],{icon:sIcon}).addTo(map).bindPopup('Ref '+num+' — Start'); bounds.push([t.sLat,t.sLng]); }
+        if (t.eLat && t.eLng) { L.marker([t.eLat,t.eLng],{icon:sIcon}).addTo(map).bindPopup('Ref '+num+' — End'); bounds.push([t.eLat,t.eLng]); if(t.sLat&&t.sLng) L.polyline([[t.sLat,t.sLng],[t.eLat,t.eLng]],{color:'#0dcaf0',weight:3}).addTo(map); }
     });
     if (bounds.length > 0) map.fitBounds(bounds, {padding:[30,30]});
     else map.setView([6.0,125.0], 10);

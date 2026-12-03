@@ -50,6 +50,9 @@
     .cd-table .cd-loc-name{font-weight:600;color:var(--rt-navy);}
     .cd-table .cd-loc-sub{font-size:.78rem;color:#6b7280;}
     .cd-table .cd-date{color:#6b7280;font-size:.84rem;}
+    .cd-table tbody tr.cd-row-link{cursor:pointer;}
+    .cd-loc-link{display:block;text-decoration:none;color:inherit;}
+    .cd-loc-link:hover .cd-loc-name{color:#16a34a;}
 
     .cd-badge{display:inline-flex;align-items:center;gap:.3rem;padding:.25rem .65rem;border-radius:20px;font-size:.72rem;font-weight:600;}
     .cd-badge-approved{background:#dcfce7;color:#15803d;}
@@ -143,10 +146,12 @@
         </thead>
         <tbody>
             {% for a in my_assessments %}
-            <tr>
+            <tr class="cd-row-link" data-href="{% url 'contributor_assessment_detail' a.id %}">
                 <td>
-                    <div class="cd-loc-name">{{ a.barangay.name }}</div>
-                    <div class="cd-loc-sub">{{ a.municipality.name }}, {{ a.municipality.province.name }}</div>
+                    <a href="{% url 'contributor_assessment_detail' a.id %}" class="cd-loc-link">
+                        <div class="cd-loc-name">{{ a.barangay.name }}</div>
+                        <div class="cd-loc-sub">{{ a.municipality.name }}, {{ a.municipality.province.name }}</div>
+                    </a>
                 </td>
                 <td class="cd-date">{{ a.assessment_date|date:"M d, Y" }}</td>
                 <td>
@@ -169,4 +174,14 @@
     <p>No assessments yet. Upload your first assessment to get started.</p>
 </div>
 {% endif %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('tr.cd-row-link[data-href]').forEach(function (row) {
+        row.addEventListener('click', function (e) {
+            if (e.target.closest('a')) return;
+            window.location.href = row.getAttribute('data-href');
+        });
+    });
+});
+</script>
 {% endblock %}

@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CPCe viewer — {{ name }}</title>
+<style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 10px; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #f8fafc; color: #1e293b; }
+    h3 { font-size: .92rem; margin: 0 0 6px; }
+    .cpc-meta { font-size: .8rem; margin-bottom: 8px; }
+    .cpc-meta .ok { color: #15803d; font-weight: 600; }
+    .cpc-meta .warn { color: #b45309; font-weight: 600; }
+    .cpc-layout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(260px, 1fr); gap: 12px; align-items: start; }
+    .cpc-left { min-width: 0; }
+    .cpc-zoom { position: relative; overflow: hidden; height: 520px; background: #0f172a; border-radius: 8px; cursor: grab; touch-action: none; user-select: none; }
+    .cpc-zoom.grabbing { cursor: grabbing; }
+    .cpc-zoom svg { width: 100%; height: 100%; background: #0f172a; border-radius: 8px; display: block; }
+    .cpc-left circle { fill: #facc15; stroke: #dc2626; stroke-width: 8; vector-effect: non-scaling-stroke; }
+    .cpc-left .cpc-cross { stroke: #dc2626; stroke-width: 10; vector-effect: non-scaling-stroke; stroke-linecap: round; }
+    .cpc-left .cpc-label { fill: #fff; font-size: 500px; font-weight: 700; paint-order: stroke; stroke: #000; stroke-width: 10; vector-effect: non-scaling-stroke; pointer-events: none; }
+    .cpc-left .cpc-marker { cursor: pointer; }
+    .cpc-left .cpc-marker:hover .cpc-cross { stroke: #facc15; stroke-width: 14; }
+    .cpc-left .cpc-marker.selected .cpc-cross { stroke: #22c55e; stroke-width: 14; }
+    .cpc-left .cpc-hit { fill: transparent; }
+    .cpc-left svg.cpc-focus-one .cpc-marker { opacity: .25; transition: opacity .12s ease; }
+    .cpc-left svg.cpc-focus-one .cpc-marker:hover { opacity: 1; }
+    .cpc-left svg.cpc-focus-one .cpc-marker.selected { opacity: 1; }
+    .cpc-left .cpc-marker { transition: opacity .12s ease; }
+    .zoom-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
+    .zoom-bar button { border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; padding: 2px 10px; font-size: .85rem; font-weight: 700; cursor: pointer; color: #334155; line-height: 1.3; }
+    .zoom-bar button:hover { background: #e2e8f0; }
+    .zoom-bar .zoom-level { font-size: .78rem; color: #475569; min-width: 44px; text-align: center; }
+    .zoom-bar .zoom-hint { font-size: .72rem; color: #64748b; }
+    .cpc-right { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+    .panel { border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; overflow: hidden; }
+    .panel-title { padding: 6px 9px; background: #f1f5f9; border-bottom: 1px solid #e2e8f0; font-size: .78rem; font-weight: 700; color: #475569; }
+    .panel-body { padding: 6px 9px; }
+    .ann-scroll { max-height: 520px; overflow: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: .76rem; }
+    th, td { border-bottom: 1px solid #eef2f7; padding: 3px 5px; text-align: left; vertical-align: top; }
+    th { position: sticky; top: 0; background: #f8fafc; color: #64748b; font-size: .68rem; text-transform: uppercase; letter-spacing: .4px; }
+    @media (max-width: 860px) { .cpc-layout { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="cpc-viewer">
+    <div class="cpc-meta">
+        <strong>{{ name }}</strong> — referenced image: {{ data.image_name|default:"(none)" }}
+        {% if image_url %}
+        <span class="ok">· original image with CPCe markers</span>
+        {% else %}
+        <span class="warn">· no original image; markers on blank canvas</span>
+        {% endif %}
+        <div>Points: <strong>{{ data.point_count }}</strong> · canvas {{ data.scaled_width }}×{{ data.scaled_height }}{% if data.image_width %} · original {{ data.image_width }}×{{ data.image_height }}{% endif %}</div>
+    </div>
+
+    <div class="cpc-layout">
+        <!-- LEFT: source photo + CPCe point markers -->
+        <div class="cpc-left">
+            <div class="zoom-bar">
+                <button type="button" data-cpc-zoom="out" title="Zoom out">&minus;</button>
+                <span class="zoom-level" id="cpcZoomLevel">100%</span>
+                <button type="button" data-cpc-zoom="in" title="Zoom in">+</button>
+                <button type="button" data-cpc-zoom="reset" title="Reset zoom">Reset</button>
+                <span class="zoom-hint">Drag to move &middot; scroll wheel to zoom</span>
+            </div>
+            <div class="cpc-zoom" id="cpcViewport">
+                <svg id="cpcSvg" preserveAspectRatio="xMidYMid meet" viewBox="0 0 {{ data.scaled_width }} {{ data.scaled_height }}" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+                    {% if image_url %}
+                    <image href="{{ image_url }}" xlink:href="{{ image_url }}" x="0" y="0" width="{{ data.scaled_width }}" height="{{ data.scaled_height }}" preserveAspectRatio="none"/>
+                    {% endif %}
+                    {% for p in data.points %}
+                    <g class="cpc-marker" data-label="{{ p.label|default:p.i }}" data-name="{{ p.name }}" data-i="{{ p.i }}" tabindex="0" role="button" aria-label="Marker {{ p.label|default:p.i }}{% if p.name %} {{ p.name }}{% endif %}">
+                        <line class="cpc-cross" x1="{{ p.x }}" y1="{{ p.y|add:-450 }}" x2="{{ p.x }}" y2="{{ p.y|add:450 }}"/>
+                        <line class="cpc-cross" x1="{{ p.x|add:-450 }}" y1="{{ p.y }}" x2="{{ p.x|add:450 }}" y2="{{ p.y }}"/>
+                        <rect class="cpc-hit" x="{{ p.x|add:-750 }}" y="{{ p.y|add:-750 }}" width="1500" height="1500"/>
+                        <text class="cpc-label" x="{{ p.x }}" y="{{ p.y }}">{{ p.label|default:p.i }}{% if p.name %}:{{ p.name }}{% endif %}</text>
+                    </g>
+                    {% endfor %}
+                </svg>
+            </div>
+        </div>
+
+        <!-- RIGHT: CPCe annotations -->
+        <div class="cpc-right">
+            <div class="panel">
+                <div class="panel-title">CPCe annotations</div>
+                <div class="panel-body ann-scroll">
+                    <table>
+                        <thead><tr><th>Label</th><th>Code / Family</th><th>Notes</th><th>Extra</th></tr></thead>
+                        <tbody>
+                        {% for a in data.annotations %}
+                            <tr class="cpc-ann-row" data-label="{{ a.label }}"><td>{{ a.label }}</td><td>{{ a.name }}</td><td>{{ a.notes }}</td><td>{{ a.extra }}</td></tr>
+                        {% empty %}
+                            <tr><td colspan="4" style="color:#64748b;">No annotations</td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+(function () {
+    var viewport = document.getElementById('cpcViewport');
+    var svg = document.getElementById('cpcSvg');
+    var label = document.getElementById('cpcZoomLevel');
+    if (!viewport || !svg || !label) return;
+
+    var W = Number('{{ data.scaled_width }}') || 60000;
+    var H = Number('{{ data.scaled_height }}') || 45000;
+    var MAX_ZOOM = 8;
+    var vb = { x: 0, y: 0, w: W, h: H };
+
+    function clamp() {
+        vb.w = Math.max(W / MAX_ZOOM, Math.min(W, vb.w));
+        vb.h = vb.w * (H / W);
+        vb.x = Math.max(0, Math.min(W - vb.w, vb.x));
+        vb.y = Math.max(0, Math.min(H - vb.h, vb.y));
+    }
+
+    function apply() {
+        svg.setAttribute('viewBox', vb.x + ' ' + vb.y + ' ' + vb.w + ' ' + vb.h);
+        label.textContent = Math.round((W / vb.w) * 100) + '%';
+    }
+
+    function toUser(clientX, clientY) {
+        var m = svg.getScreenCTM();
+        if (!m) return null;
+        var pt = svg.createSVGPoint();
+        pt.x = clientX;
+        pt.y = clientY;
+        return pt.matrixTransform(m.inverse());
+    }
+
+    // Zoom keeping the user-space point under the cursor fixed.
+    function zoomAtClient(clientX, clientY, newW) {
+        newW = Math.max(W / MAX_ZOOM, Math.min(W, newW));
+        if (newW === vb.w) return;
+        var u = toUser(clientX, clientY);
+        if (!u) return;
+        var f = newW / vb.w;
+        vb.x = u.x - (u.x - vb.x) * f;
+        vb.y = u.y - (u.y - vb.y) * f;
+        vb.w = newW;
+        vb.h = newW * (H / W);
+        clamp();
+        apply();
+    }
+
+    function zoomCentre(newW) {
+        var r = viewport.getBoundingClientRect();
+        zoomAtClient(r.left + r.width / 2, r.top + r.height / 2, newW);
+    }
+
+    document.querySelectorAll('[data-cpc-zoom]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var action = this.getAttribute('data-cpc-zoom');
+            if (action === 'in') {
+                zoomCentre(vb.w / 1.25);
+            } else if (action === 'out') {
+                zoomCentre(vb.w * 1.25);
+            } else {
+                vb = { x: 0, y: 0, w: W, h: H };
+                apply();
+            }
+        });
+    });
+
+    // Wheel zooms around the cursor.
+    viewport.addEventListener('wheel', function (e) {
+        e.preventDefault();
+        var factor = e.deltaY < 0 ? 1 / 1.15 : 1.15;
+        zoomAtClient(e.clientX, e.clientY, vb.w * factor);
+    }, { passive: false });
+
+    // Drag to move.
+    var dragging = false, startX = 0, startY = 0, startVb = null, pxX = 1, pxY = 1;
+    viewport.addEventListener('pointerdown', function (e) {
+        if (e.button !== 0) return;
+        dragging = true;
+        startX = e.clientX; startY = e.clientY;
+        startVb = { x: vb.x, y: vb.y, w: vb.w, h: vb.h };
+        var m = svg.getScreenCTM();
+        if (m) {
+            var inv = m.inverse();
+            pxX = inv.a; // user units per screen pixel
+            pxY = inv.d;
+        }
+        viewport.classList.add('grabbing');
+        if (viewport.setPointerCapture && !(e.target.closest && e.target.closest('.cpc-marker'))) viewport.setPointerCapture(e.pointerId);
+        e.preventDefault();
+    });
+    viewport.addEventListener('pointermove', function (e) {
+        if (!dragging || !startVb) return;
+        vb.x = startVb.x - (e.clientX - startX) * pxX;
+        vb.y = startVb.y - (e.clientY - startY) * pxY;
+        vb.w = startVb.w;
+        vb.h = startVb.h;
+        clamp();
+        apply();
+    });
+    function endDrag(e) {
+        if (!dragging) return;
+        dragging = false;
+        startVb = null;
+        viewport.classList.remove('grabbing');
+        if (viewport.releasePointerCapture && e && e.pointerId !== undefined) {
+            try { viewport.releasePointerCapture(e.pointerId); } catch (err) {}
+        }
+    }
+    viewport.addEventListener('pointerup', endDrag);
+    viewport.addEventListener('pointercancel', endDrag);
+    viewport.addEventListener('pointerleave', function (e) { if (e.buttons === 0) endDrag(e); });
+
+    viewport.addEventListener('dblclick', function () {
+        vb = { x: 0, y: 0, w: W, h: H };
+        apply();
+    });
+
+    apply();
+})();
+</script>
+<script>
+(function () {
+    var svg = document.getElementById('cpcSvg');
+    if (!svg) return;
+    function selectMarker(el) {
+        Array.prototype.forEach.call(svg.querySelectorAll('.cpc-marker.selected'), function (m) { m.classList.remove('selected'); });
+        el.classList.add('selected');
+        if (el.parentNode) el.parentNode.appendChild(el);
+        svg.classList.add('cpc-focus-one');
+        var label = el.getAttribute('data-label') || el.getAttribute('data-i') || '';
+        var name = el.getAttribute('data-name') || '';
+        Array.prototype.forEach.call(document.querySelectorAll('.cpc-ann-row'), function (row) { row.classList.remove('selected'); });
+        var row = document.querySelector('.cpc-ann-row[data-label="' + label.replace(/"/g, '') + '"]');
+        if (row) row.classList.add('selected');
+    }
+    svg.addEventListener('click', function (e) {
+        var m = e.target.closest('.cpc-marker');
+        if (m) { e.stopPropagation(); selectMarker(m); }
+    });
+    Array.prototype.forEach.call(svg.querySelectorAll('.cpc-marker'), function (m) {
+        m.addEventListener('mouseenter', function () { svg.classList.add('cpc-focus-one'); });
+        m.addEventListener('mouseleave', function () { if (!svg.querySelector('.cpc-marker.selected')) svg.classList.remove('cpc-focus-one'); });
+        m.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectMarker(m); } });
+    });
+    svg.addEventListener('click', function (e) {
+        if (!e.target.closest('.cpc-marker')) {
+            Array.prototype.forEach.call(svg.querySelectorAll('.cpc-marker.selected'), function (m) { m.classList.remove('selected'); });
+            svg.classList.remove('cpc-focus-one');
+        }
+    });
+    // Clicking anywhere outside a marker restores full opacity.
+    document.addEventListener('click', function (e) {
+        if (e.target.closest('.cpc-marker')) return;
+        Array.prototype.forEach.call(svg.querySelectorAll('.cpc-marker.selected'), function (m) { m.classList.remove('selected'); });
+        Array.prototype.forEach.call(document.querySelectorAll('.cpc-ann-row.selected'), function (row) { row.classList.remove('selected'); });
+        svg.classList.remove('cpc-focus-one');
+    });
+})();
+</script>
+</body>
+</html>

@@ -19,16 +19,18 @@ from django.db.models import Count, Q, Prefetch, Case, When, Value, Exists, Oute
 from django.db import transaction
 from django.core.cache import cache
 from .geoutils import centroid_of, parse_geometry_file, parse_manual_polygon, parse_decimal as _parse_decimal, apply_boundary_simple
+from .cpce import (parse_cpce_workbook, coral_species, CODE_FAMILY, list_sheets,
+                   hcc_category, diversity_category, tau_count)
 from channels.layers import get_channel_layer
 from asgiref.sync import async_to_sync
 from django.utils import timezone
-from django.http import JsonResponse
+from django.http import JsonResponse, HttpResponse, FileResponse
 from .forms import RegisterForm, LoginForm, AdminCreateUserForm, UserProfileForm, CustomPasswordChangeForm, GoogleProfileForm, _resolve_other, _SPECIFY_CHOICES
 from .decorators import admin_required, curator_required, contributor_required
 from .models import (
     UserProfile, Province, Municipality, Barangay, Assessment,
     Transect, Species, SpeciesAlias, TransectSpecies, AssessmentImage, Contributor,
-    CustomMethodology, BarangayTransect
+    CustomMethodology, MethodologyAuthor, BarangayTransect, TransectCPCEFile
 )
 
 User = get_user_model()
@@ -121,23 +123,17 @@ def public_assessment_detail(request, assessment_id):
     has_species_records = TransectSpecies.objects.filter(transect__assessment=assessment).exists()
     if not has_species_records:
         for transect in transects:
-            if transect.shallow_excel and os.path.exists(transect.shallow_excel.path):
-                sp, _ = parse_cpc_excel(transect.shallow_excel.path)
-                for s in sp:
-                    s['depth'] = 'Shallow'
+            if transect.excel and os.path.exists(transect.excel.path):
+                parsed = parse_cpce_workbook(transect.excel.path, transect.transect_number,
+                                              sheet_name=transect.sheet_name)
+                for s in coral_species(parsed or {}):
+                    s['depth'] = transect.get_depth_display()
                     s['transect_id'] = transect.id
                     s['transect_number'] = transect.transect_number
-                    s['display_sub_category'] = Species._sentence_case(s['sub_category'])
-                    s['display_major_category'] = Species._sentence_case(s['major_category'])
-                    parsed_species.append(s)
-            if transect.deep_excel and os.path.exists(transect.deep_excel.path):
-                sp, _ = parse_cpc_excel(transect.deep_excel.path)
-                for s in sp:
-                    s['depth'] = 'Deep'
-                    s['transect_id'] = transect.id
-                    s['transect_number'] = transect.transect_number
-                    s['display_sub_category'] = Species._sentence_case(s['sub_category'])
-                    s['display_major_category'] = Species._sentence_case(s['major_category'])
+                    s['display_sub_category'] = Species._sentence_case(s['name'])
+                    s['display_major_category'] = Species._sentence_case(
+                        CODE_FAMILY.get(s['code'], 'OTHER CORALS WITH NO SPECIFIC GENUS'))
+                    s['cover'] = s['percent']
                     parsed_species.append(s)
 
     return render(request, 'public/assessment_detail.html', {
@@ -527,22 +523,14 @@ def _approved_transect_map(base_qs, barangay_ids):
     lines = {}
     rows = (Transect.objects.filter(assessment_id__in=set(latest.values()))
             .order_by('assessment_id', 'transect_number')
-            .values('assessment_id', 'transect_number',
-                    'shallow_start_lat', 'shallow_start_lng',
-                    'shallow_end_lat', 'shallow_end_lng',
-                    'deep_start_lat', 'deep_start_lng',
-                    'deep_end_lat', 'deep_end_lng'))
+            .values('assessment_id', 'transect_number', 'depth',
+                    'start_lat', 'start_lng', 'end_lat', 'end_lng'))
     for t in rows:
-        item = {'n': t['transect_number']}
-        s = (t['shallow_start_lat'], t['shallow_start_lng'],
-             t['shallow_end_lat'], t['shallow_end_lng'])
+        item = {'n': t['transect_number'], 'depth': t['depth']}
+        s = (t['start_lat'], t['start_lng'], t['end_lat'], t['end_lng'])
         if all(v is not None for v in s):
             item['s'] = [[float(s[0]), float(s[1])], [float(s[2]), float(s[3])]]
-        d = (t['deep_start_lat'], t['deep_start_lng'],
-             t['deep_end_lat'], t['deep_end_lng'])
-        if all(v is not None for v in d):
-            item['d'] = [[float(d[0]), float(d[1])], [float(d[2]), float(d[3])]]
-        if 's' in item or 'd' in item:
+        if 's' in item:
             lines.setdefault(t['assessment_id'], []).append(item)
 
     out = {}
@@ -907,6 +895,7 @@ def admin_edit_user(request, user_id):
         affiliation_other = request.POST.get('affiliation_other', '').strip()
         position = request.POST.get('position', '')
         position_other = request.POST.get('position_other', '').strip()
+        trainer = request.POST.get('trainer', '').strip()
 
         if affiliation in _SPECIFY_CHOICES and not affiliation_other:
             messages.error(request, 'Please specify your affiliation / organization.')
@@ -924,7 +913,7 @@ def admin_edit_user(request, user_id):
         user.profile.suffix = suffix
         user.profile.affiliation = _resolve_other(affiliation, affiliation_other)
         user.profile.position = _resolve_other(position, position_other)
-        
+
         if role and role in dict(UserProfile.ROLE_CHOICES):
             if role == 'admin' and not request.user.is_superuser:
                 messages.error(request, 'Only superusers can assign admin role!')
@@ -933,7 +922,10 @@ def admin_edit_user(request, user_id):
             if role in ['admin', 'curator']:
                 user.profile.status = 'approved'
                 user.is_active = True
-        
+
+        # Trainer applies only to contributors; clear it for admin/curator.
+        user.profile.trainer = trainer if user.profile.role == 'contributor' else ''
+
         if status and status in dict(UserProfile.STATUS_CHOICES):
             if user.profile.role == 'contributor':
                 user.profile.status = status
@@ -1229,6 +1221,7 @@ def curator_edit_contributor(request, user_id):
         affiliation_other = request.POST.get('affiliation_other', '').strip()
         position = request.POST.get('position', '')
         position_other = request.POST.get('position_other', '').strip()
+        trainer = request.POST.get('trainer', '').strip()
 
         if affiliation in _SPECIFY_CHOICES and not affiliation_other:
             messages.error(request, 'Please specify your affiliation / organization.')
@@ -1245,6 +1238,7 @@ def curator_edit_contributor(request, user_id):
         user.profile.suffix = suffix
         user.profile.affiliation = _resolve_other(affiliation, affiliation_other)
         user.profile.position = _resolve_other(position, position_other)
+        user.profile.trainer = trainer  # curator only edits contributors
         
         if status and status in dict(UserProfile.STATUS_CHOICES):
             user.profile.status = status
@@ -1289,7 +1283,8 @@ def contributor_dashboard(request):
 def parse_cpc_excel(filepath):
     """
     Parse a CPCe Excel file (one depth).
-    Expected format: Sub Category | Major Category | Cover
+    Expected format: Sub Category | Family | Cover
+    (the older "Major Category" header is still accepted for compatibility).
     Returns (species_list, errors) tuple.
     species_list = [{'sub_category': ..., 'major_category': ..., 'cover': ...}, ...]
     errors = ['error message 1', ...]
@@ -1325,20 +1320,24 @@ def parse_cpc_excel(filepath):
         headers = [str(h).strip().lower() if h else '' for h in row]
         break
 
-    # Validate required columns exist
-    required = ['sub category', 'major category']
-    missing = [r for r in required if r not in headers]
-    if missing:
+    # Validate required columns exist. "Family" is the current name; accept the
+    # legacy "Major Category" header so existing workbooks keep uploading.
+    if 'sub category' not in headers:
         wb.close()
-        return [], [f'Missing required columns: {", ".join(missing)} in sheet "{target_sheet}". Your file must have columns: Sub Category, Major Category, Cover']
+        return [], [f'Missing required column: sub category in sheet "{target_sheet}". Your file must have columns: Sub Category, Family, Cover']
+
+    major_header = next((h for h in ('family', 'major category') if h in headers), None)
+    if major_header is None:
+        wb.close()
+        return [], [f'Missing required column: family in sheet "{target_sheet}". Your file must have columns: Sub Category, Family, Cover']
 
     # Find column indices
     try:
         sub_idx = headers.index('sub category')
-        major_idx = headers.index('major category')
+        major_idx = headers.index(major_header)
     except ValueError:
         wb.close()
-        return [], ['Could not find Sub Category and Major Category columns.']
+        return [], ['Could not find Sub Category and Family columns.']
 
     mean_idx = None
     for candidate in ['cover', 'mean', 'final mean', 'average', '%average', 'deep', 'shallow']:
@@ -1371,7 +1370,7 @@ def parse_cpc_excel(filepath):
             continue
         sub_cat = str(sub_val).strip()
         major_cat = str(major_val).strip()
-        if sub_cat.lower() in ('sub category', '') or major_cat.lower() in ('major category', ''):
+        if sub_cat.lower() in ('sub category', '') or major_cat.lower() in ('major category', 'family', ''):
             continue
 
         # Validate cover
@@ -1410,7 +1409,7 @@ def parse_cpc_excel(filepath):
 
     if not species_list:
         if not errors:
-            errors.append('No valid sub category data found. File must have rows with Sub Category, Major Category, and a positive numeric Cover value.')
+            errors.append('No valid sub category data found. File must have rows with Sub Category, Family, and a positive numeric Cover value.')
         return [], errors
 
     return species_list, errors
@@ -1420,17 +1419,14 @@ def save_barangay_transect_coords(assessment):
     """Save transect coordinates from an approved assessment to BarangayTransect records."""
     transects = assessment.transects.all()
     for t in transects:
-        # Check if identical coordinates already exist for this barangay
+        # Check if identical coordinates already exist for this barangay.
         existing = BarangayTransect.objects.filter(
             barangay=assessment.barangay,
-            shallow_start_lat=t.shallow_start_lat,
-            shallow_start_lng=t.shallow_start_lng,
-            shallow_end_lat=t.shallow_end_lat,
-            shallow_end_lng=t.shallow_end_lng,
-            deep_start_lat=t.deep_start_lat,
-            deep_start_lng=t.deep_start_lng,
-            deep_end_lat=t.deep_end_lat,
-            deep_end_lng=t.deep_end_lng,
+            depth=t.depth,
+            start_lat=t.start_lat,
+            start_lng=t.start_lng,
+            end_lat=t.end_lat,
+            end_lng=t.end_lng,
         ).first()
         if existing:
             # Update source/assessment reference if needed
@@ -1440,14 +1436,11 @@ def save_barangay_transect_coords(assessment):
         else:
             BarangayTransect.objects.create(
                 barangay=assessment.barangay,
-                shallow_start_lat=t.shallow_start_lat,
-                shallow_start_lng=t.shallow_start_lng,
-                shallow_end_lat=t.shallow_end_lat,
-                shallow_end_lng=t.shallow_end_lng,
-                deep_start_lat=t.deep_start_lat,
-                deep_start_lng=t.deep_start_lng,
-                deep_end_lat=t.deep_end_lat,
-                deep_end_lng=t.deep_end_lng,
+                depth=t.depth,
+                start_lat=t.start_lat,
+                start_lng=t.start_lng,
+                end_lat=t.end_lat,
+                end_lng=t.end_lng,
                 source='assessment',
                 assessment=assessment,
             )
@@ -1461,14 +1454,11 @@ def cleanup_barangay_transect_coords(assessment):
         other_uses = BarangayTransect.objects.filter(
             barangay=rec.barangay,
             source='assessment',
-            shallow_start_lat=rec.shallow_start_lat,
-            shallow_start_lng=rec.shallow_start_lng,
-            shallow_end_lat=rec.shallow_end_lat,
-            shallow_end_lng=rec.shallow_end_lng,
-            deep_start_lat=rec.deep_start_lat,
-            deep_start_lng=rec.deep_start_lng,
-            deep_end_lat=rec.deep_end_lat,
-            deep_end_lng=rec.deep_end_lng,
+            depth=rec.depth,
+            start_lat=rec.start_lat,
+            start_lng=rec.start_lng,
+            end_lat=rec.end_lat,
+            end_lng=rec.end_lng,
         ).exclude(assessment=assessment).filter(assessment__isnull=False, assessment__status='approved').exists()
         if other_uses:
             # Another approved assessment uses these coords — just detach
@@ -1483,14 +1473,11 @@ def reference_used_in_any_assessment(btc):
     in any assessment (any status) for the same barangay."""
     return Transect.objects.filter(
         assessment__barangay=btc.barangay,
-        shallow_start_lat=btc.shallow_start_lat,
-        shallow_start_lng=btc.shallow_start_lng,
-        shallow_end_lat=btc.shallow_end_lat,
-        shallow_end_lng=btc.shallow_end_lng,
-        deep_start_lat=btc.deep_start_lat,
-        deep_start_lng=btc.deep_start_lng,
-        deep_end_lat=btc.deep_end_lat,
-        deep_end_lng=btc.deep_end_lng,
+        depth=btc.depth,
+        start_lat=btc.start_lat,
+        start_lng=btc.start_lng,
+        end_lat=btc.end_lat,
+        end_lng=btc.end_lng,
     ).exists()
 
 
@@ -1571,30 +1558,15 @@ def compute_overall_coral_cover(assessment):
     """
     Recompute and save overall_coral_cover (and condition) for an assessment.
 
-    Coral cover is the SUM of the per-species cover percentages (each species is a
-    mutually-exclusive share of the sampled points), averaged across the shallow and
-    deep zones, then averaged across transects so each transect weighs equally.
+    Coral cover = SUM of the per-species cover percentages for each transect
+    (species are mutually-exclusive shares of the sampled points), then the
+    average of the per-transect covers so each transect weighs equally.
     """
     transect_covers = []
     for transect in assessment.transects.all():
-        shallow_total = Decimal('0')
-        deep_total = Decimal('0')
-        has_shallow = False
-        has_deep = False
-        for depth, cover in TransectSpecies.objects.filter(transect=transect).values_list('depth', 'cover'):
-            if depth == 'shallow':
-                shallow_total += Decimal(str(cover))
-                has_shallow = True
-            else:
-                deep_total += Decimal(str(cover))
-                has_deep = True
-
-        if has_shallow and has_deep:
-            transect_covers.append((shallow_total + deep_total) / 2)
-        elif has_shallow:
-            transect_covers.append(shallow_total)
-        elif has_deep:
-            transect_covers.append(deep_total)
+        covers = TransectSpecies.objects.filter(transect=transect).values_list('cover', flat=True)
+        if covers:
+            transect_covers.append(sum(Decimal(str(c)) for c in covers))
 
     if transect_covers:
         assessment.overall_coral_cover = sum(transect_covers) / len(transect_covers)
@@ -1608,77 +1580,44 @@ def compute_overall_coral_cover(assessment):
 
 def populate_species_from_excel(assessment):
     """
-    Parse Excel files for all transects in an assessment and create Species + TransectSpecies records.
-    Called when an assessment is approved.
+    Import CPCe Excel data for all transects in an assessment, then compute the
+    overall coral cover. Called when an assessment is approved.
 
-    A species that appears at one depth but is absent from the other is recorded with
-    cover = 0 at the missing depth (0 is treated as real data), so the overall coral
-    cover average reflects both shallow and deep equally.
+    Each transect has one CPCe Excel file; its "RESULTS SUMMARY CHART" provides
+    the major-category breakdown (stored on transect.summary) and the hard-coral
+    species list (stored as TransectSpecies with the transect's depth).
     """
-    transects = assessment.transects.all()
+    from .cpce import parse_cpce_workbook, coral_species, CODE_FAMILY
+
     created_count = 0
+    for transect in assessment.transects.all():
+        if not transect.excel or not os.path.exists(transect.excel.path):
+            continue
 
-    for transect in transects:
-        shallow_map = {}
-        deep_map = {}
+        parsed = parse_cpce_workbook(transect.excel.path, transect.transect_number,
+                                              sheet_name=transect.sheet_name)
+        if not parsed:
+            continue
 
-        has_shallow = bool(transect.shallow_excel and os.path.exists(transect.shallow_excel.path))
-        has_deep = bool(transect.deep_excel and os.path.exists(transect.deep_excel.path))
+        # Store the major-category summary on the transect.
+        transect.summary = {
+            'major': parsed['major'],
+            'total_points': parsed['total_points'],
+        }
+        transect.save(update_fields=['summary'])
 
-        if has_shallow:
-            species_list, _ = parse_cpc_excel(transect.shallow_excel.path)
-            for sp in species_list:
-                cover = sp.get('cover', 0)
-                if not cover or cover <= 0:
-                    continue
-                key = (sp['sub_category'].strip().lower(), sp['major_category'].strip().lower())
-                shallow_map[key] = sp
-
-        if has_deep:
-            species_list, _ = parse_cpc_excel(transect.deep_excel.path)
-            for sp in species_list:
-                cover = sp.get('cover', 0)
-                if not cover or cover <= 0:
-                    continue
-                key = (sp['sub_category'].strip().lower(), sp['major_category'].strip().lower())
-                deep_map[key] = sp
-
-        # Union of species observed in either depth.
-        all_keys = set(shallow_map) | set(deep_map)
-        both_depths = has_shallow and has_deep
-
-        for key in all_keys:
-            ref = shallow_map.get(key) or deep_map.get(key)
+        # Store hard-coral species.
+        for sp in coral_species(parsed):
+            family = CODE_FAMILY.get(sp['code'], 'OTHER CORALS WITH NO SPECIFIC GENUS')
             species, _ = get_or_create_species(
-                ref['sub_category'], ref['major_category'],
+                sp['name'], family,
                 source=Species.SOURCE_ASSESSMENT, assessment=assessment,
             )
-
-            # Shallow record (0 when the species was not recorded at this depth)
-            if key in shallow_map:
-                TransectSpecies.objects.create(
-                    transect=transect, species=species, depth='shallow',
-                    cover=shallow_map[key]['cover'],
-                )
-                created_count += 1
-            elif both_depths:
-                TransectSpecies.objects.create(
-                    transect=transect, species=species, depth='shallow', cover=0,
-                )
-                created_count += 1
-
-            # Deep record (0 when the species was not recorded at this depth)
-            if key in deep_map:
-                TransectSpecies.objects.create(
-                    transect=transect, species=species, depth='deep',
-                    cover=deep_map[key]['cover'],
-                )
-                created_count += 1
-            elif both_depths:
-                TransectSpecies.objects.create(
-                    transect=transect, species=species, depth='deep', cover=0,
-                )
-                created_count += 1
+            TransectSpecies.objects.create(
+                transect=transect, species=species, depth=transect.depth,
+                cover=round(float(sp['percent']), 4),
+            )
+            created_count += 1
 
     compute_overall_coral_cover(assessment)
 
@@ -1700,20 +1639,18 @@ def check_duplicate_species(species_list, depth, pending_transects, barangay_id=
 
     # 1. Check against other transects in the same assessment session
     for t in pending_transects:
-        existing_key = f'shallow' if depth == 'shallow' else 'deep'
-        other_key = f'deep' if depth == 'shallow' else 'shallow'
-        existing_species = t.get(f'{existing_key}_species', [])
+        existing_species = t.get('species', [])
         if not existing_species:
             continue
         other_set = {(sp['sub_category'].lower(), sp['major_category'].lower(), round(sp['cover'], 2)) for sp in existing_species}
         overlap = species_set & other_set
         if len(overlap) == len(species_set) and len(species_set) == len(other_set) and len(species_set) > 0:
             warnings.append(
-                f'Duplicate detected: This {depth} file has the exact same {len(species_set)} sub categories with identical cover values as Transect {t["transect_number"]} ({existing_key}).'
+                f'Duplicate detected: This {depth} transect has the exact same {len(species_set)} sub categories with identical cover values as Transect {t["transect_number"]}.'
             )
         elif len(overlap) > 0:
             warnings.append(
-                f'{len(overlap)} of {len(species_set)} sub categories match exactly with Transect {t["transect_number"]} ({existing_key}) (same sub categories + cover).'
+                f'{len(overlap)} of {len(species_set)} sub categories match exactly with Transect {t["transect_number"]} (same sub categories + cover).'
             )
 
     # 2. Check against previous assessments in DB
@@ -1777,6 +1714,96 @@ def check_duplicate_species(species_list, depth, pending_transects, barangay_id=
             )
 
     return warnings
+
+
+def _review_grade_context(transects, all_species):
+    """Score review pages with Licuanan et al. (2020) grades.
+
+    Submitted assessments have no saved ``TransectSpecies`` rows yet, so the
+    model properties would report "Not rated". Mirror the contributor preview
+    and score the hard-coral rows parsed on the fly instead.
+    """
+    by_transect = {}
+    for sp in all_species:
+        by_transect.setdefault(sp['transect'], []).append(sp)
+
+    for t in transects:
+        rows = by_transect.get(t.transect_number, [])
+        cover = sum(float(sp.get('percent') or sp.get('cover') or 0) for sp in rows)
+        t.review_cover = round(cover, 2)
+        t.review_health = hcc_category(cover)
+        t.review_taus = tau_count(rows)
+        t.review_diversity = diversity_category(t.review_taus)
+
+    transect_list = list(transects)
+    overall_cover = (round(sum(t.review_cover for t in transect_list) / len(transect_list), 2)
+                     if transect_list else None)
+    overall_health = hcc_category(overall_cover) if overall_cover is not None else None
+    overall_taus = tau_count(all_species)
+    overall_diversity = diversity_category(overall_taus)
+    return {
+        'overall_cover': overall_cover,
+        'overall_health': overall_health,
+        'overall_taus': overall_taus,
+        'overall_diversity': overall_diversity,
+    }
+
+
+def _ensure_transect_summaries(transects):
+    """Fill in missing CPCe summaries from each transect's workbook (in memory).
+
+    Older submissions were saved before the summary was persisted, so detail
+    pages reconstruct it on the fly for display without writing to the DB.
+    """
+    for t in transects:
+        if t.summary:
+            continue
+        if t.excel and os.path.exists(t.excel.path):
+            parsed = parse_cpce_workbook(t.excel.path, t.transect_number,
+                                         sheet_name=t.sheet_name)
+            if parsed:
+                t.summary = {'major': parsed.get('major') or [],
+                             'total_points': parsed.get('total_points')}
+
+
+def _overall_cpce_summary(transects):
+    """Combine every transect's CPCe RESULTS SUMMARY CHART into one table.
+
+    Percentages are the mean of the per-transect percentages (the same
+    average-across-transects rule used for coral cover/health), while the
+    points column reports the pooled total point count for each category.
+    """
+    totals = {}
+    total_points = 0
+    transects = list(transects)
+    for t in transects:
+        # Works for saved Transect objects and for pending wizard dicts.
+        summary = (t.get('summary') if isinstance(t, dict) else t.summary) or {}
+        major = summary.get('major') or []
+        t_points = summary.get('total_points')
+        if not t_points:
+            t_points = sum(int(m.get('points') or 0) for m in major)
+        total_points += int(t_points or 0)
+        for m in major:
+            name = (m.get('name') or '').strip()
+            if not name:
+                continue
+            row = totals.setdefault(name, {'name': name, 'points': 0,
+                                           'percent_total': 0.0})
+            row['points'] += int(m.get('points') or 0)
+            row['percent_total'] += float(m.get('percent') or 0)
+
+    major_rows = []
+    for row in totals.values():
+        pct = (row['percent_total'] / len(transects)) if transects else 0
+        major_rows.append({'name': row['name'], 'points': row['points'],
+                           'percent': round(pct, 2)})
+
+    return {
+        'major': major_rows,
+        'total_points': total_points,
+        'transect_count': len(transects),
+    }
 
 
 def get_review_warnings(all_species, assessment):
@@ -1982,6 +2009,7 @@ def upload_assessment(request):
             'provinces': Province.objects.all().order_by('name'),
             'custom_methodologies': CustomMethodology.objects.all(),
             'methodology_choices': Assessment.METHODOLOGY_CHOICES,
+            'methodology_authors': methodology_author_options((pending or {}).get('methodology_author')),
             'pending': pending,
             'has_thesis': bool(pending and pending.get('thesis_tmp')),
             'thesis_url': thesis_url,
@@ -2000,6 +2028,8 @@ def upload_assessment(request):
             return redirect('upload_assessment')
         methodology = methodology_other
         is_custom_methodology = True
+
+    methodology_author, is_custom_methodology_author = _methodology_author_from_post(request.POST)
 
     if not all([municipality_id, barangay_id, assessment_date]):
         messages.error(request, 'Please fill in all required fields.')
@@ -2085,6 +2115,8 @@ def upload_assessment(request):
         'assessment_date': assessment_date,
         'methodology': methodology,
         'is_custom_methodology': is_custom_methodology,
+        'methodology_author': methodology_author,
+        'is_custom_methodology_author': is_custom_methodology_author,
         'description': request.POST.get('description', '').strip(),
         'contributor_ids': [x.strip() for x in request.POST.get('contributors', '').split(',') if x.strip()],
         'contributor_names': request.POST.get('contributor_names', ''),
@@ -2099,6 +2131,257 @@ def upload_assessment(request):
 
 @login_required
 @contributor_required
+@require_POST
+def cpce_sheets(request):
+    """API: list the worksheets of an uploaded CPCe workbook so the user can
+    choose which one belongs to the transect being added."""
+    f = request.FILES.get('excel')
+    if not f:
+        return JsonResponse({'error': 'No file uploaded.'}, status=400)
+    if f.size > 5 * 1024 * 1024:
+        return JsonResponse({'error': 'File must be under 5 MB.'}, status=400)
+    if not f.name.lower().endswith(('.xlsx', '.xls')):
+        return JsonResponse({'error': 'Not a valid Excel file.'}, status=400)
+
+    ext = os.path.splitext(f.name)[1]
+    fd, tmp_path = tempfile.mkstemp(suffix=ext)
+    try:
+        with os.fdopen(fd, 'wb') as tmp:
+            for chunk in f.chunks():
+                tmp.write(chunk)
+        sheets = list_sheets(tmp_path)
+    finally:
+        try:
+            os.remove(tmp_path)
+        except OSError:
+            pass
+
+    if not sheets:
+        return JsonResponse(
+            {'error': 'Could not read this workbook. Upload a CPCe .xlsx export.'}, status=400)
+
+    # Keep the workbook's own sheet order; mark which sheets have a summary.
+    suggested = next((s['name'] for s in sheets if s['has_summary']), sheets[0]['name'])
+    return JsonResponse({'sheets': sheets, 'suggested': suggested})
+
+
+def _cpc_referenced_image_name(cpc_path):
+    """Return the original image filename referenced on line 1 of a `.cpc`."""
+    try:
+        with open(cpc_path, 'r', encoding='utf-8', errors='replace') as fh:
+            first = fh.readline().strip()
+    except OSError:
+        return ''
+    parts = [p.strip().strip('"') for p in first.split(',')]
+    return os.path.basename(parts[1]) if len(parts) > 1 else ''
+
+
+def _parse_cpc_text(text):
+    """Parse CPCe `.cpc` text into image info, points, and annotations."""
+    lines = [ln.strip() for ln in text.replace('\r\n', '\n').replace('\r', '\n').split('\n') if ln.strip()]
+    first = [p.strip().strip('"') for p in (lines[0].split(',') if lines else [])]
+    n = 0
+    if len(lines) >= 6:
+        try:
+            n = int(float(lines[5].strip()))
+        except (ValueError, TypeError):
+            n = 0
+    points = []
+    for i, ln in enumerate(lines[6:6 + n], 1):
+        parts = ln.split(',')
+        try:
+            x = float(parts[0]); y = float(parts[1])
+        except (ValueError, TypeError, IndexError):
+            continue
+        points.append({'i': i, 'x': x, 'y': y, 'label': '', 'name': '', 'notes': ''})
+    annotations = []
+    for ln in lines[6 + n:]:
+        parts = [p.strip().strip('"') for p in ln.split(',')]
+        if not parts or not parts[0]:
+            continue
+        annotations.append({
+            'label': parts[0],
+            'name': parts[1] if len(parts) > 1 else '',
+            'notes': parts[2] if len(parts) > 2 else '',
+            'extra': parts[3] if len(parts) > 3 else '',
+        })
+    label_map = {a['label']: a for a in annotations}
+    for p in points:
+        # CPCe labels points alphabetically (A,B,C,...); map by order fallback.
+        a = label_map.get(p['label']) or label_map.get(chr(ord('A') + p['i'] - 1) if p['i'] <= 26 else '')
+        if a:
+            p['label'] = a['label']; p['name'] = a['name']
+    def _int(v, default):
+        try:
+            return int(float(v))
+        except (ValueError, TypeError):
+            return default
+    scaled_width = _int(first[2], 60000) if len(first) > 2 else 60000
+    scaled_height = _int(first[3], 45000) if len(first) > 3 else 45000
+    return {
+        'image_path': first[1] if len(first) > 1 else '',
+        'image_name': os.path.basename(first[1]) if len(first) > 1 else '',
+        'scaled_width': scaled_width or 60000,
+        'scaled_height': scaled_height or 45000,
+        'image_width': _int(first[4], 0) if len(first) > 4 else 0,
+        'image_height': _int(first[5], 0) if len(first) > 5 else 0,
+        'point_count': len(points),
+        'points': points,
+        'annotations': annotations,
+        'raw': text,
+    }
+
+
+def _cpc_match_key(name):
+    """Normalize a `.cpc`/image filename for matching `PA280381.cpc` <-> `PA280381.JPG`."""
+    base = os.path.basename((name or '').strip().strip('"'))
+    return os.path.splitext(base)[0].lower()
+
+
+def _is_valid_cpc(uploaded_file):
+    """Minimal CPCe `.cpc` check: readable text with `npoints` + coordinate rows.
+
+    Does not require any particular point count; the 50-file rule is enforced
+    separately per transect. Leaves the file ready to read again.
+    """
+    try:
+        raw = uploaded_file.read()
+    except Exception:
+        return False
+    try:
+        uploaded_file.seek(0)
+    except Exception:
+        pass
+    try:
+        text = raw.decode('utf-8', errors='replace') if isinstance(raw, bytes) else str(raw)
+    except Exception:
+        return False
+    lines = [ln for ln in text.replace('\r\n', '\n').replace('\r', '\n').split('\n') if ln.strip()]
+    if len(lines) < 7:
+        return False
+    try:
+        n = int(float(lines[5].strip()))
+    except (ValueError, TypeError):
+        return False
+    if n < 1:
+        return False
+    return len(lines) >= 6 + n
+
+
+@login_required
+def transect_cpce_cpc_view(request, pk):
+    """Serve a stored CPCe `.cpc` source file as plain text for review."""
+    cpce = get_object_or_404(TransectCPCEFile, pk=pk)
+    try:
+        with open(cpce.file.path, 'rb') as fh:
+            data = fh.read()
+    except (OSError, ValueError):
+        raise Http404("CPCe file not found")
+    response = HttpResponse(data, content_type='text/plain; charset=utf-8')
+    response['Content-Disposition'] = f'inline; filename="{os.path.basename(cpce.file.name)}"'
+    return response
+
+
+@login_required
+def transect_cpce_cpc_preview(request, pk):
+    """CPCe-style `.cpc` viewer: original image (if uploaded) + point overlay + annotations."""
+    cpce = get_object_or_404(TransectCPCEFile, pk=pk)
+    try:
+        with open(cpce.file.path, 'rb') as fh:
+            text = fh.read().decode('utf-8', errors='replace')
+    except (OSError, ValueError):
+        raise Http404("CPCe file not found")
+    data = _parse_cpc_text(text)
+    template = 'cpce_cpc_viewer_embed.html' if request.GET.get('embed') else 'cpce_cpc_viewer.html'
+    return render(request, template, {
+        'name': cpce.name or cpce.file.name,
+        'image_url': cpce.image.url if cpce.image else '',
+        'raw_url': f'/assessment/cpce-cpc/{cpce.pk}/',
+        'data': data,
+    })
+
+
+@login_required
+@contributor_required
+def pending_cpce_cpc_view(request, transect_idx, file_idx):
+    """Serve a pending (not-yet-saved) `.cpc` from the current session."""
+    pending = request.session.get('pending_assessment') or {}
+    transects = pending.get('transects') or []
+    try:
+        t = transects[transect_idx]
+        path = (t.get('cpce_cpc_tmps') or [])[file_idx]
+        name = (t.get('cpce_cpc_filenames') or [])[file_idx] if file_idx < len(t.get('cpce_cpc_filenames') or []) else os.path.basename(path)
+    except (IndexError, KeyError, TypeError):
+        raise Http404("CPCe file not found")
+    if not os.path.exists(path):
+        raise Http404("CPCe file not found")
+    with open(path, 'rb') as fh:
+        data = fh.read()
+    response = HttpResponse(data, content_type='text/plain; charset=utf-8')
+    response['Content-Disposition'] = f'inline; filename="{os.path.basename(name)}"'
+    return response
+
+
+@login_required
+@contributor_required
+def pending_cpce_cpc_preview(request, transect_idx, file_idx):
+    """CPCe-style viewer for a pending `.cpc` + matching original image before saving."""
+    pending = request.session.get('pending_assessment') or {}
+    transects = pending.get('transects') or []
+    try:
+        t = transects[transect_idx]
+        cpce_tmps = t.get('cpce_cpc_tmps') or []
+        cpce_names = t.get('cpce_cpc_filenames') or []
+        cpce_path = cpce_tmps[file_idx]
+        name = cpce_names[file_idx] if file_idx < len(cpce_names) else os.path.basename(cpce_path)
+    except (IndexError, KeyError, TypeError):
+        raise Http404("CPCe file not found")
+    if not os.path.exists(cpce_path):
+        raise Http404("CPCe file not found")
+    with open(cpce_path, 'rb') as fh:
+        text = fh.read().decode('utf-8', errors='replace')
+    data = _parse_cpc_text(text)
+    image_url = ''
+    image_tmps = t.get('cpce_image_tmps') or []
+    image_names = t.get('cpce_image_filenames') or []
+    image_map = {_cpc_match_key(n): (p, n) for p, n in zip(image_tmps, image_names)}
+    keys = {_cpc_match_key(name), _cpc_match_key(os.path.basename(cpce_path)), _cpc_match_key(_cpc_referenced_image_name(cpce_path))}
+    img = next((image_map[k] for k in keys if k in image_map), None)
+    if img:
+        img_idx = image_tmps.index(img[0]) if img[0] in image_tmps else None
+        if img_idx is not None:
+            image_url = f'/assessment/pending-cpce-image/{transect_idx}/{img_idx}/'
+    return render(request, 'cpce_cpc_viewer.html', {
+        'name': name,
+        'image_url': image_url,
+        'raw_url': f'/assessment/pending-cpce-cpc/{transect_idx}/{file_idx}/',
+        'data': data,
+    })
+
+
+@login_required
+@contributor_required
+def pending_cpce_image_view(request, transect_idx, file_idx):
+    """Serve a pending original CPCe source image from the current session."""
+    pending = request.session.get('pending_assessment') or {}
+    transects = pending.get('transects') or []
+    try:
+        t = transects[transect_idx]
+        path = (t.get('cpce_image_tmps') or [])[file_idx]
+    except (IndexError, KeyError, TypeError):
+        raise Http404("CPCe image not found")
+    if not os.path.exists(path):
+        raise Http404("CPCe image not found")
+    content_type = 'image/jpeg'
+    lower = path.lower()
+    if lower.endswith('.png'):
+        content_type = 'image/png'
+    response = FileResponse(open(path, 'rb'), content_type=content_type)
+    return response
+
+
+@login_required
+@contributor_required
 def add_transect(request):
     """Step 2: Add transects. Each has shallow (lat/lng + excel) and deep (lat/lng + excel)."""
     pending = request.session.get('pending_assessment')
@@ -2109,196 +2392,391 @@ def add_transect(request):
     if request.method == 'POST':
         action = request.POST.get('action', 'add')
 
-        if action == 'add':
-            # Parse shallow excel
-            shallow_file = request.FILES.get('shallow_excel')
-            deep_file = request.FILES.get('deep_excel')
-            # Validate Excel files
-            for f in [shallow_file, deep_file]:
-                if f is None:
-                    continue
-                if f.size > 5 * 1024 * 1024:
-                    messages.error(request, f'Excel file "{f.name}" must be under 5 MB.')
-                    return redirect('add_transect')
-                if not f.name.lower().endswith(('.xlsx', '.xls')):
-                    messages.error(request, f'File "{f.name}" is not a valid Excel file.')
-                    return redirect('add_transect')
-            shallow_start_lat = request.POST.get('shallow_start_lat')
-            shallow_start_lng = request.POST.get('shallow_start_lng')
-            shallow_end_lat = request.POST.get('shallow_end_lat')
-            shallow_end_lng = request.POST.get('shallow_end_lng')
-            deep_start_lat = request.POST.get('deep_start_lat')
-            deep_start_lng = request.POST.get('deep_start_lng')
-            deep_end_lat = request.POST.get('deep_end_lat')
-            deep_end_lng = request.POST.get('deep_end_lng')
-            shallow_depth = (request.POST.get('shallow_depth') or '').strip()
-            deep_depth = (request.POST.get('deep_depth') or '').strip()
+        if action == 'edit':
+            idx = int(request.POST.get('index', 0))
+            if 0 <= idx < len(pending['transects']):
+                t = dict(pending['transects'][idx])
+                t['editing'] = True
+                t['transect_index'] = idx
+                request.session['pending_transect'] = t
+                request.session['pending_assessment'] = pending
+            return redirect('add_transect')
 
-            if not shallow_file or not deep_file:
-                messages.error(request, 'Both shallow and deep Excel files are required.')
-                request.session['pending_transect'] = {
-                    'shallow_start_lat': shallow_start_lat, 'shallow_start_lng': shallow_start_lng,
-                    'shallow_end_lat': shallow_end_lat, 'shallow_end_lng': shallow_end_lng,
-                    'deep_start_lat': deep_start_lat, 'deep_start_lng': deep_start_lng,
-                    'deep_end_lat': deep_end_lat, 'deep_end_lng': deep_end_lng, 'shallow_depth': shallow_depth, 'deep_depth': deep_depth,
-                }
+        if action == 'update':
+            # Edit an already-added pending transect; keep its Excel + `.cpc` + images
+            # unless the user explicitly uploads replacements.
+            idx = int(request.POST.get('index', 0))
+            if not (0 <= idx < len(pending['transects'])):
+                messages.error(request, 'Invalid transect.')
                 return redirect('add_transect')
+            existing = pending['transects'][idx]
 
-            # Validate all 8 coordinate fields
-            coord_fields = [
-                ('shallow_start_lat', shallow_start_lat, -90, 90),
-                ('shallow_start_lng', shallow_start_lng, -180, 180),
-                ('shallow_end_lat', shallow_end_lat, -90, 90),
-                ('shallow_end_lng', shallow_end_lng, -180, 180),
-                ('deep_start_lat', deep_start_lat, -90, 90),
-                ('deep_start_lng', deep_start_lng, -180, 180),
-                ('deep_end_lat', deep_end_lat, -90, 90),
-                ('deep_end_lng', deep_end_lng, -180, 180),
-            ]
+            # Recover display names for sessions saved before the filename lists existed.
+            if not existing.get('cpce_cpc_filenames') and existing.get('cpce_cpc_tmps'):
+                existing['cpce_cpc_filenames'] = [
+                    os.path.basename(p) for p in existing['cpce_cpc_tmps']]
+            if not existing.get('cpce_image_filenames') and existing.get('cpce_image_tmps'):
+                existing['cpce_image_filenames'] = [
+                    os.path.basename(p) for p in existing['cpce_image_tmps']]
+
+            depth = request.POST.get('depth', existing.get('depth', 'shallow'))
+            if depth not in ('shallow', 'deep', 'na'):
+                depth = 'shallow'
+
+            # Validate the 4 coordinate fields.
+            coord_vals = {
+                'start_lat': request.POST.get('start_lat', existing.get('start_lat')),
+                'start_lng': request.POST.get('start_lng', existing.get('start_lng')),
+                'end_lat': request.POST.get('end_lat', existing.get('end_lat')),
+                'end_lng': request.POST.get('end_lng', existing.get('end_lng')),
+            }
             coord_errors = []
-            for field_name, val, min_val, max_val in coord_fields:
-                label = field_name.replace('_', ' ').title()
-                if not val or val.strip() == '':
-                    coord_errors.append(f'{label} is required.')
+            for field_name, val in coord_vals.items():
+                mn, mx = (-90, 90) if field_name.endswith('lat') else (-180, 180)
+                if not val or str(val).strip() == '':
+                    coord_errors.append(f'{field_name.replace("_", " ").title()} is required.')
                 else:
                     try:
                         num = float(val)
-                        if num < min_val or num > max_val:
-                            coord_errors.append(f'{label} must be between {min_val} and {max_val}.')
+                        if num < mn or num > mx:
+                            coord_errors.append(f'{field_name.replace("_", " ").title()} must be between {mn} and {mx}.')
                     except (TypeError, ValueError):
-                        coord_errors.append(f'{label} must be a valid number.')
+                        coord_errors.append(f'{field_name.replace("_", " ").title()} must be a valid number.')
             if coord_errors:
                 messages.error(request, 'Invalid coordinates. ' + ' '.join(coord_errors))
-                request.session['pending_transect'] = {
-                    'shallow_start_lat': shallow_start_lat, 'shallow_start_lng': shallow_start_lng,
-                    'shallow_end_lat': shallow_end_lat, 'shallow_end_lng': shallow_end_lng,
-                    'deep_start_lat': deep_start_lat, 'deep_start_lng': deep_start_lng,
-                    'deep_end_lat': deep_end_lat, 'deep_end_lng': deep_end_lng, 'shallow_depth': shallow_depth, 'deep_depth': deep_depth,
-                }
                 return redirect('add_transect')
 
-            # Validate optional estimated depths (meters) - must be positive numbers if provided
-            depth_errors = []
-            for label, val in (('Shallow depth', shallow_depth), ('Deep depth', deep_depth)):
-                if val and val.strip() != '':
+            length = (request.POST.get('length') or '').strip()
+            depth_m = (request.POST.get('depth_m') or '').strip()
+            for label, val, mx in (('Length', length, 10000), ('Depth', depth_m, 500)):
+                if val:
                     try:
                         num = float(val)
-                        if num <= 0 or num > 500:
-                            depth_errors.append(f'{label} must be between 0 and 500 meters.')
+                        if num < 0 or num > mx:
+                            messages.error(request, f'{label} must be between 0 and {mx}.')
+                            return redirect('add_transect')
                     except (TypeError, ValueError):
-                        depth_errors.append(f'{label} must be a valid number.')
-            if depth_errors:
-                messages.error(request, ' '.join(depth_errors))
-                request.session['pending_transect'] = {
-                    'shallow_start_lat': shallow_start_lat, 'shallow_start_lng': shallow_start_lng,
-                    'shallow_end_lat': shallow_end_lat, 'shallow_end_lng': shallow_end_lng,
-                    'deep_start_lat': deep_start_lat, 'deep_start_lng': deep_start_lng,
-                    'deep_end_lat': deep_end_lat, 'deep_end_lng': deep_end_lng, 'shallow_depth': shallow_depth, 'deep_depth': deep_depth,
-                }
-                return redirect('add_transect')
+                        messages.error(request, f'{label} must be a valid number.')
+                        return redirect('add_transect')
 
-            import os
+            # Optional replacement uploads.
+            excel_file = request.FILES.get('excel')
+            cpce_cpc_files = request.FILES.getlist('cpce_cpc')
+            cpce_image_files = request.FILES.getlist('cpce_images')
+            new_sheet = (request.POST.get('sheet') or '').strip()
+
+            if excel_file:
+                if excel_file.size > 5 * 1024 * 1024:
+                    messages.error(request, f'Excel file "{excel_file.name}" must be under 5 MB.')
+                    return redirect('add_transect')
+                if not excel_file.name.lower().endswith(('.xlsx', '.xls')):
+                    messages.error(request, f'File "{excel_file.name}" is not a valid Excel file.')
+                    return redirect('add_transect')
+            if cpce_cpc_files:
+                if len(cpce_cpc_files) != 50:
+                    messages.error(request, f'Upload exactly 50 CPCe .cpc files when replacing them (you selected {len(cpce_cpc_files)}).')
+                    return redirect('add_transect')
+                for cpce_file in cpce_cpc_files:
+                    if not cpce_file.name.lower().endswith('.cpc'):
+                        messages.error(request, f'File "{cpce_file.name}" is not a CPCe .cpc file.')
+                        return redirect('add_transect')
+                    if cpce_file.size > 5 * 1024 * 1024:
+                        messages.error(request, f'CPCe file "{cpce_file.name}" must be under 5 MB.')
+                        return redirect('add_transect')
+                    if not _is_valid_cpc(cpce_file):
+                        messages.error(request, f'CPCe file "{cpce_file.name}" is not a valid CPCe .cpc (no readable point data).')
+                        return redirect('add_transect')
+            for img_file in cpce_image_files:
+                if not img_file.name.lower().endswith(('.jpg', '.jpeg', '.png')):
+                    messages.error(request, f'CPCe source image "{img_file.name}" must be .JPG, .JPEG, or .PNG.')
+                    return redirect('add_transect')
+                if img_file.size > 25 * 1024 * 1024:
+                    messages.error(request, f'CPCe source image "{img_file.name}" must be under 25 MB.')
+                    return redirect('add_transect')
+
             tmp_dir = pending['tmp_dir']
-            t_num = len(pending['transects']) + 1
-            transect_info = {
-                'transect_number': t_num,
-                'shallow_start_lat': shallow_start_lat,
-                'shallow_start_lng': shallow_start_lng,
-                'shallow_end_lat': shallow_end_lat,
-                'shallow_end_lng': shallow_end_lng,
-                'deep_start_lat': deep_start_lat,
-                'deep_start_lng': deep_start_lng,
-                'deep_end_lat': deep_end_lat,
-                'deep_end_lng': deep_end_lng,
-                'shallow_depth': shallow_depth,
-                'deep_depth': deep_depth,
-                'shallow_species': [],
-                'deep_species': [],
+            tmp_key = existing.get('tmp_key') or existing.get('transect_number') or (idx + 1)
+            changes = {
+                'depth': depth,
+                'start_lat': coord_vals['start_lat'],
+                'start_lng': coord_vals['start_lng'],
+                'end_lat': coord_vals['end_lat'],
+                'end_lng': coord_vals['end_lng'],
+                'length': length,
+                'depth_m': depth_m,
             }
 
-            # Parse shallow excel
-            ext = os.path.splitext(shallow_file.name)[1]
-            shallow_path = os.path.join(tmp_dir, f't{t_num}_shallow{ext}')
-            with open(shallow_path, 'wb') as f:
-                for chunk in shallow_file.chunks():
-                    f.write(chunk)
-            shallow_errors = []
-            try:
-                species, parse_errors = parse_cpc_excel(shallow_path)
-                shallow_errors = parse_errors
-                if species:
-                    for _sp in species:
-                        _sp['display_sub_category'] = Species._sentence_case(_sp['sub_category'])
-                        _sp['display_major_category'] = Species._sentence_case(_sp['major_category'])
-                    transect_info['shallow_species'] = species
-                    transect_info['shallow_filename'] = shallow_file.name
-            except Exception as e:
-                shallow_errors.append(str(e))
+            replaced = []
+            if excel_file:
+                ext = os.path.splitext(excel_file.name)[1]
+                excel_path = os.path.join(tmp_dir, f't{tmp_key}{ext}')
+                with open(excel_path, 'wb') as f:
+                    for chunk in excel_file.chunks():
+                        f.write(chunk)
+                parsed = parse_cpce_workbook(
+                    excel_path, existing.get('transect_number') or tmp_key,
+                    sheet_name=new_sheet or None)
+                if parsed is None:
+                    messages.error(request, 'Could not read the new Excel file (no CPCe RESULTS SUMMARY CHART). The existing Excel file was kept.')
+                    return redirect('add_transect')
+                species_list = coral_species(parsed)
+                for _sp in species_list:
+                    _sp['display_sub_category'] = Species._sentence_case(_sp['name'])
+                    _sp['display_major_category'] = Species._sentence_case(
+                        CODE_FAMILY.get(_sp['code'], 'OTHER CORALS WITH NO SPECIFIC GENUS'))
+                    _sp['cover'] = _sp['percent']
+                changes.update({
+                    'excel_filename': excel_file.name,
+                    'excel_tmp': excel_path,
+                    'sheet_name': parsed.get('sheet') or new_sheet,
+                    'species': species_list,
+                    'summary': {'major': parsed['major'], 'total_points': parsed['total_points']},
+                })
+                replaced.append('Excel')
 
-            # Parse deep excel
-            ext = os.path.splitext(deep_file.name)[1]
-            deep_path = os.path.join(tmp_dir, f't{t_num}_deep{ext}')
-            with open(deep_path, 'wb') as f:
-                for chunk in deep_file.chunks():
-                    f.write(chunk)
-            deep_errors = []
-            try:
-                species, parse_errors = parse_cpc_excel(deep_path)
-                deep_errors = parse_errors
-                if species:
-                    for _sp in species:
-                        _sp['display_sub_category'] = Species._sentence_case(_sp['sub_category'])
-                        _sp['display_major_category'] = Species._sentence_case(_sp['major_category'])
-                    transect_info['deep_species'] = species
-                    transect_info['deep_filename'] = deep_file.name
-            except Exception as e:
-                deep_errors.append(str(e))
+            if cpce_cpc_files:
+                existing_cpc_dir = None
+                if existing.get('cpce_cpc_tmps'):
+                    existing_cpc_dir = os.path.dirname(existing['cpce_cpc_tmps'][0])
+                cpce_tmp_dir = existing_cpc_dir or os.path.join(tmp_dir, f't{tmp_key}_cpce_cpc')
+                os.makedirs(cpce_tmp_dir, exist_ok=True)
+                # Clear old temp files so stale files cannot linger.
+                for old in os.listdir(cpce_tmp_dir):
+                    if old.lower().endswith('.cpc'):
+                        try:
+                            os.remove(os.path.join(cpce_tmp_dir, old))
+                        except OSError:
+                            pass
+                cpce_cpc_tmps, cpce_cpc_filenames = [], []
+                for n, cpce_file in enumerate(cpce_cpc_files):
+                    cpce_path = os.path.join(cpce_tmp_dir, f'cpce_{n}.cpc')
+                    with open(cpce_path, 'wb') as f:
+                        for chunk in cpce_file.chunks():
+                            f.write(chunk)
+                    cpce_cpc_tmps.append(cpce_path)
+                    cpce_cpc_filenames.append(cpce_file.name)
+                changes.update({
+                    'cpce_cpc_tmps': cpce_cpc_tmps,
+                    'cpce_cpc_filenames': cpce_cpc_filenames,
+                })
+                replaced.append('50 .cpc files')
 
-            # Single consolidated error if anything failed
-            file_errors = []
-            if not transect_info['shallow_species']:
-                if shallow_errors:
-                    file_errors.append(f"Shallow file: {'; '.join(shallow_errors)}")
-                else:
-                    file_errors.append("Shallow Excel has no valid sub category data")
-            if not transect_info['deep_species']:
-                if deep_errors:
-                    file_errors.append(f"Deep file: {'; '.join(deep_errors)}")
-                else:
-                    file_errors.append("Deep Excel has no valid sub category data")
+            if cpce_image_files:
+                existing_img_dir = None
+                if existing.get('cpce_image_tmps'):
+                    existing_img_dir = os.path.dirname(existing['cpce_image_tmps'][0])
+                cpce_image_tmp_dir = existing_img_dir or os.path.join(tmp_dir, f't{tmp_key}_cpce_images')
+                os.makedirs(cpce_image_tmp_dir, exist_ok=True)
+                for old in os.listdir(cpce_image_tmp_dir):
+                    if old.lower().rsplit('.', 1)[-1] in ('jpg', 'jpeg', 'png'):
+                        try:
+                            os.remove(os.path.join(cpce_image_tmp_dir, old))
+                        except OSError:
+                            pass
+                cpce_image_tmps, cpce_image_filenames = [], []
+                for n, img_file in enumerate(cpce_image_files):
+                    img_ext = os.path.splitext(img_file.name)[1].lower()
+                    img_path = os.path.join(cpce_image_tmp_dir, f'img_{n}{img_ext}')
+                    with open(img_path, 'wb') as f:
+                        for chunk in img_file.chunks():
+                            f.write(chunk)
+                    cpce_image_tmps.append(img_path)
+                    cpce_image_filenames.append(img_file.name)
+                changes.update({
+                    'cpce_image_tmps': cpce_image_tmps,
+                    'cpce_image_filenames': cpce_image_filenames,
+                })
+                replaced.append(f'{len(cpce_image_filenames)} images')
 
-            if file_errors:
-                messages.error(request, 'Invalid Excel file(s). ' + ' | '.join(file_errors) + '. Please check the format (Sub Category, Major Category, Cover).')
+            existing.update(changes)
+            pending['transects'][idx] = existing
+            request.session['pending_assessment'] = pending
+            request.session.pop('pending_transect', None)
+            kept = (f'kept its existing Excel file and {len(existing.get("cpce_cpc_filenames") or [])} .cpc files'
+                    if not replaced else 'replaced: ' + ', '.join(replaced))
+            messages.success(request, f'Transect {existing.get("transect_number", idx + 1)} updated ({kept}).')
+            return redirect(f'{reverse("add_transect")}#transect-card-{idx}')
+
+        if action == 'add':
+            # One CPCe Excel + one depth (Shallow / Deep / N/A) + one set of coords + length.
+            depth = request.POST.get('depth', 'shallow')
+            if depth not in ('shallow', 'deep', 'na'):
+                depth = 'shallow'
+            excel_file = request.FILES.get('excel')
+            cpce_cpc_files = request.FILES.getlist('cpce_cpc')
+            cpce_image_files = request.FILES.getlist('cpce_images')
+            start_lat = request.POST.get('start_lat')
+            start_lng = request.POST.get('start_lng')
+            end_lat = request.POST.get('end_lat')
+            end_lng = request.POST.get('end_lng')
+            length = (request.POST.get('length') or '').strip()
+            depth_m = (request.POST.get('depth_m') or '').strip()
+            sheet = (request.POST.get('sheet') or '').strip()
+
+            def _save_pending():
                 request.session['pending_transect'] = {
-                    'shallow_start_lat': shallow_start_lat, 'shallow_start_lng': shallow_start_lng,
-                    'shallow_end_lat': shallow_end_lat, 'shallow_end_lng': shallow_end_lng,
-                    'deep_start_lat': deep_start_lat, 'deep_start_lng': deep_start_lng,
-                    'deep_end_lat': deep_end_lat, 'deep_end_lng': deep_end_lng, 'shallow_depth': shallow_depth, 'deep_depth': deep_depth,
+                    'depth': depth, 'start_lat': start_lat, 'start_lng': start_lng,
+                    'end_lat': end_lat, 'end_lng': end_lng, 'length': length, 'depth_m': depth_m,
+                    'sheet': sheet,
                 }
+
+            if not excel_file:
+                messages.error(request, 'A CPCe Excel file is required.')
+                _save_pending()
+                return redirect('add_transect')
+            if excel_file.size > 5 * 1024 * 1024:
+                messages.error(request, f'Excel file "{excel_file.name}" must be under 5 MB.')
+                _save_pending()
+                return redirect('add_transect')
+            if not excel_file.name.lower().endswith(('.xlsx', '.xls')):
+                messages.error(request, f'File "{excel_file.name}" is not a valid Excel file.')
+                _save_pending()
                 return redirect('add_transect')
 
-            # Check for duplicates
-            dup_warnings = []
-            if transect_info['shallow_species']:
-                dup_warnings.extend(
-                    check_duplicate_species(transect_info['shallow_species'], 'shallow', pending['transects'], barangay_id=pending.get('barangay_id'))
-                )
-            if transect_info['deep_species']:
-                dup_warnings.extend(
-                    check_duplicate_species(transect_info['deep_species'], 'deep', pending['transects'], barangay_id=pending.get('barangay_id'))
-                )
+            # CPCe `.cpc` source files: one per CPCe-annotated image; 50 per transect.
+            if len(cpce_cpc_files) != 50:
+                messages.error(request, f'Upload exactly 50 CPCe .cpc files for this transect (you selected {len(cpce_cpc_files)}).')
+                _save_pending()
+                return redirect('add_transect')
+            for cpce_file in cpce_cpc_files:
+                if not cpce_file.name.lower().endswith('.cpc'):
+                    messages.error(request, f'File "{cpce_file.name}" is not a CPCe .cpc file.')
+                    _save_pending()
+                    return redirect('add_transect')
+                if cpce_file.size > 5 * 1024 * 1024:
+                    messages.error(request, f'CPCe file "{cpce_file.name}" must be under 5 MB.')
+                    _save_pending()
+                    return redirect('add_transect')
+                if not _is_valid_cpc(cpce_file):
+                    messages.error(request, f'CPCe file "{cpce_file.name}" is not a valid CPCe .cpc (no readable point data).')
+                    _save_pending()
+                    return redirect('add_transect')
 
-            if dup_warnings:
-                request.session['pending_dup_transect'] = transect_info
-                request.session['dup_warnings'] = dup_warnings
-                return redirect('confirm_duplicate')
+            # Optional original CPCe source images (.JPG/.JPEG/.PNG), matched by base filename.
+            for img_file in cpce_image_files:
+                if not img_file.name.lower().endswith(('.jpg', '.jpeg', '.png')):
+                    messages.error(request, f'CPCe source image "{img_file.name}" must be .JPG, .JPEG, or .PNG.')
+                    _save_pending()
+                    return redirect('add_transect')
+                if img_file.size > 25 * 1024 * 1024:
+                    messages.error(request, f'CPCe source image "{img_file.name}" must be under 25 MB.')
+                    _save_pending()
+                    return redirect('add_transect')
+
+            # Validate the 4 coordinate fields.
+            coord_fields = [
+                ('start_lat', start_lat, -90, 90),
+                ('start_lng', start_lng, -180, 180),
+                ('end_lat', end_lat, -90, 90),
+                ('end_lng', end_lng, -180, 180),
+            ]
+            coord_errors = []
+            for field_name, val, mn, mx in coord_fields:
+                if not val or val.strip() == '':
+                    coord_errors.append(f'{field_name.replace("_", " ").title()} is required.')
+                else:
+                    try:
+                        num = float(val)
+                        if num < mn or num > mx:
+                            coord_errors.append(f'{field_name.replace("_", " ").title()} must be between {mn} and {mx}.')
+                    except (TypeError, ValueError):
+                        coord_errors.append(f'{field_name.replace("_", " ").title()} must be a valid number.')
+            if coord_errors:
+                messages.error(request, 'Invalid coordinates. ' + ' '.join(coord_errors))
+                _save_pending()
+                return redirect('add_transect')
+
+            # Validate optional length / estimated depth.
+            for label, val, mx in (('Length', length, 10000), ('Depth', depth_m, 500)):
+                if val:
+                    try:
+                        num = float(val)
+                        if num < 0 or num > mx:
+                            messages.error(request, f'{label} must be between 0 and {mx}.')
+                            _save_pending()
+                            return redirect('add_transect')
+                    except (TypeError, ValueError):
+                        messages.error(request, f'{label} must be a valid number.')
+                        _save_pending()
+                        return redirect('add_transect')
+
+            tmp_dir = pending['tmp_dir']
+            t_num = len(pending['transects']) + 1
+
+            # Save the CPCe Excel to the temp directory.
+            ext = os.path.splitext(excel_file.name)[1]
+            excel_path = os.path.join(tmp_dir, f't{t_num}{ext}')
+            with open(excel_path, 'wb') as f:
+                for chunk in excel_file.chunks():
+                    f.write(chunk)
+
+            # Save the 50 CPCe `.cpc` source files for this transect.
+            cpce_tmp_dir = os.path.join(tmp_dir, f't{t_num}_cpce_cpc')
+            os.makedirs(cpce_tmp_dir, exist_ok=True)
+            cpce_cpc_tmps = []
+            cpce_cpc_filenames = []
+            for idx, cpce_file in enumerate(cpce_cpc_files):
+                cpce_path = os.path.join(cpce_tmp_dir, f'cpce_{idx}.cpc')
+                with open(cpce_path, 'wb') as f:
+                    for chunk in cpce_file.chunks():
+                        f.write(chunk)
+                cpce_cpc_tmps.append(cpce_path)
+                cpce_cpc_filenames.append(cpce_file.name)
+
+            # Save optional original source images.
+            cpce_image_tmp_dir = os.path.join(tmp_dir, f't{t_num}_cpce_images')
+            os.makedirs(cpce_image_tmp_dir, exist_ok=True)
+            cpce_image_tmps = []
+            cpce_image_filenames = []
+            for idx, img_file in enumerate(cpce_image_files):
+                img_ext = os.path.splitext(img_file.name)[1].lower()
+                img_path = os.path.join(cpce_image_tmp_dir, f'img_{idx}{img_ext}')
+                with open(img_path, 'wb') as f:
+                    for chunk in img_file.chunks():
+                        f.write(chunk)
+                cpce_image_tmps.append(img_path)
+                cpce_image_filenames.append(img_file.name)
+
+            parsed = parse_cpce_workbook(excel_path, t_num, sheet_name=sheet or None)
+            if parsed is None:
+                if sheet:
+                    messages.error(request, f'The sheet "{sheet}" has no CPCe RESULTS SUMMARY CHART. Please choose another sheet.')
+                else:
+                    messages.error(request, 'Could not read the CPCe Excel file. Please upload a valid CPCe export (.xlsx).')
+                _save_pending()
+                return redirect('add_transect')
+
+            sheet_name = parsed.get('sheet') or sheet
+
+            species_list = coral_species(parsed)
+            for _sp in species_list:
+                _sp['display_sub_category'] = Species._sentence_case(_sp['name'])
+                _sp['display_major_category'] = Species._sentence_case(
+                    CODE_FAMILY.get(_sp['code'], 'OTHER CORALS WITH NO SPECIFIC GENUS'))
+                _sp['cover'] = _sp['percent']
+            transect_info = {
+                'transect_number': t_num,
+                'tmp_key': t_num,
+                'excel_tmp': excel_path,
+                'depth': depth,
+                'start_lat': start_lat, 'start_lng': start_lng,
+                'end_lat': end_lat, 'end_lng': end_lng,
+                'length': length, 'depth_m': depth_m,
+                'excel_filename': excel_file.name,
+                'sheet_name': sheet_name,
+                'species': species_list,
+                'summary': {'major': parsed['major'], 'total_points': parsed['total_points']},
+                'cpce_cpc_tmps': cpce_cpc_tmps,
+                'cpce_cpc_filenames': cpce_cpc_filenames,
+                'cpce_image_tmps': cpce_image_tmps,
+                'cpce_image_filenames': cpce_image_filenames,
+            }
 
             pending['transects'].append(transect_info)
             request.session['pending_assessment'] = pending
             request.session.pop('pending_transect', None)
-            if dup_warnings:
-                request.session['dup_warnings_shown'] = True
-            messages.success(request, f'Transect {t_num} added. Add another or proceed to preview.')
+            depth_label = dict(Transect.DEPTH_CHOICES).get(depth, depth)
+            messages.success(request, f'Transect {t_num} ({depth_label}) added. Add another or proceed to preview.')
             return redirect('add_transect')
 
         elif action == 'remove':
@@ -2319,6 +2797,9 @@ def add_transect(request):
             return redirect('preview_assessment')
 
     # GET: show form with existing transects
+    if request.GET.get('cancel_edit'):
+        request.session.pop('pending_transect', None)
+        return redirect('add_transect')
     barangay = None
     if pending.get('barangay_id'):
         barangay = Barangay.objects.filter(id=pending['barangay_id']).first()
@@ -2360,7 +2841,7 @@ def confirm_duplicate(request):
             return redirect('add_transect')
 
     t = dup_transect
-    species_count = len(t.get('shallow_species', [])) + len(t.get('deep_species', []))
+    species_count = len(t.get('species', []))
 
     return render(request, 'contributor/confirm_duplicate.html', {
         'transect': t,
@@ -2368,6 +2849,68 @@ def confirm_duplicate(request):
         'species_count': species_count,
         'pending': pending,
     })
+
+
+def _methodology_author_from_post(post):
+    """Resolve the methodology-author choice from a POST body.
+
+    Returns ``(name_or_None, is_custom)``. ``Other`` maps to the free-text
+    ``methodology_author_other`` field.
+    """
+    raw = (post.get('methodology_author') or '').strip()
+    other = (post.get('methodology_author_other') or '').strip()
+    if raw == 'other':
+        return (other or None), True
+    if raw:
+        return raw, False
+    # Be forgiving when a name was typed but "Other" was not selected.
+    if other:
+        return other, True
+    return None, False
+
+
+def approved_methodology_author_names():
+    """Names of methodology authors attached to approved assessments.
+
+    Only these are offered in the upload/edit pickers, so authors that were
+    typed for drafts, rejected, or deleted assessments never linger in the
+    selection list.
+    """
+    return list(
+        Assessment.objects.filter(status='approved')
+        .exclude(methodology_author__isnull=True)
+        .exclude(methodology_author='')
+        .values_list('methodology_author', flat=True)
+        .distinct()
+        .order_by('methodology_author')
+    )
+
+
+def _auth_value(current):
+    """Edit-form selection: approved name -> that name; else Other."""
+    current = (current or '').strip()
+    if not current:
+        return ''
+    return current if current in approved_methodology_author_names() else 'other'
+
+
+def methodology_author_options(current=None):
+    """Authors offered in the pickers.
+
+    Only authors recorded on **approved** assessments are listed. An author
+    that exists solely on a not-yet-approved assessment is not offered, and an
+    author removed when its assessment is rejected disappears unless the same
+    name is still used on another approved assessment. ``current`` is accepted
+    for call-site clarity but never adds an unapproved name; the assessment's
+    own value is preserved separately via the "Other" field.
+    """
+    names = approved_methodology_author_names()
+    return [MethodologyAuthor(name=name) for name in names]
+
+
+def licuanan_health(cover):
+    """Licuanan et al. (2020) hard-coral-cover grade (Category A-D)."""
+    return hcc_category(cover)
 
 
 @login_required
@@ -2379,13 +2922,12 @@ def preview_assessment(request):
         messages.error(request, 'Session expired. Please start again.')
         return redirect('upload_assessment')
 
-    # Collect all unique species across all transects and depths
+    # Collect all unique species across all transects
     all_species = []
     for t in pending['transects']:
-        for sp in t.get('shallow_species', []):
-            all_species.append((sp['sub_category'], sp['major_category']))
-        for sp in t.get('deep_species', []):
-            all_species.append((sp['sub_category'], sp['major_category']))
+        for sp in t.get('species', []):
+            family = CODE_FAMILY.get(sp.get('code'), 'OTHER CORALS WITH NO SPECIFIC GENUS')
+            all_species.append((sp['name'], family))
 
     species_validation = validate_species_list(all_species)
     for _sv in species_validation:
@@ -2393,6 +2935,26 @@ def preview_assessment(request):
         _sv['display_major_category'] = Species._sentence_case(_sv['major_category'])
     has_new = any(s['status'] in ('new', 'similar') for s in species_validation)
     user_role = request.user.profile.role if hasattr(request.user, 'profile') else 'contributor'
+
+    # Hard-coral-only cover + Licuanan (2020) HCC and diversity grades per
+    # transect (the preview shows exactly what will be saved and how it is scored).
+    transects = pending['transects']
+    for t in transects:
+        cover = sum(float(sp.get('cover') or sp.get('percent') or 0)
+                    for sp in t.get('species', []))
+        t['hard_coral_cover'] = round(cover, 2)
+        t['health'] = hcc_category(cover)
+        t['taus'] = tau_count(t.get('species', []))
+        t['diversity'] = diversity_category(t['taus'])
+    overall_cover = (round(sum(t['hard_coral_cover'] for t in transects) / len(transects), 2)
+                     if transects else None)
+    overall_health = hcc_category(overall_cover) if overall_cover is not None else None
+    overall_taus = tau_count([sp for t in transects for sp in t.get('species', [])])
+    overall_diversity = diversity_category(overall_taus)
+
+    profile = getattr(request.user, 'profile', None)
+    uploader_name = ((profile.get_full_name() if profile else '')
+                     or getattr(request.user, 'email', ''))
 
     contributor_ids = pending.get('contributor_ids', [])
     contributor_names = []
@@ -2407,12 +2969,19 @@ def preview_assessment(request):
 
     return render(request, 'contributor/preview_assessment.html', {
         'pending': pending,
-        'transects': pending['transects'],
+        'transects': transects,
         'species_validation': species_validation,
         'has_new_species': has_new,
         'user_role': user_role,
         'municipalities': Municipality.objects.all(),
         'contributor_names': contributor_names,
+        'uploader_name': uploader_name,
+        'overall_cover': overall_cover,
+        'overall_health': overall_health,
+        'overall_taus': overall_taus,
+        'overall_diversity': overall_diversity,
+        'overall_summary': _overall_cpce_summary(transects),
+        'methodology_display': dict(Assessment.METHODOLOGY_CHOICES).get(pending.get('methodology'), pending.get('methodology')),
     })
 
 
@@ -2449,6 +3018,7 @@ def confirm_assessment(request):
         barangay=barangay,
         assessment_date=assessment_date,
         methodology=methodology,
+        methodology_author=pending.get('methodology_author'),
         status=assessment_status,
         uploaded_by=request.user,
         reviewed_by=request.user if auto_approve and user_role in ('admin', 'curator') else None,
@@ -2500,58 +3070,106 @@ def confirm_assessment(request):
             AssessmentImage.objects.create(assessment=assessment, image=os.path.join('assessments', 'images', str(assessment.id), f'image_{idx}{ext}'))
 
     # Create transects
+    def _dec(val, places='0.00000001'):
+        if val is None or val == '':
+            return None
+        try:
+            return Decimal(str(val)).quantize(Decimal(places), rounding='ROUND_HALF_UP')
+        except Exception:
+            return None
+
     for t_info in pending['transects']:
         t_num = t_info['transect_number']
-
-        def to_decimal(val):
-            if val is None or val == '':
-                return None
-            try:
-                d = Decimal(str(val))
-                return d.quantize(Decimal('0.00000001'), rounding='ROUND_HALF_UP')
-            except Exception:
-                return None
-
         transect = Transect.objects.create(
             assessment=assessment,
             transect_number=t_num,
-            shallow_start_lat=to_decimal(t_info.get('shallow_start_lat')),
-            shallow_start_lng=to_decimal(t_info.get('shallow_start_lng')),
-            shallow_end_lat=to_decimal(t_info.get('shallow_end_lat')),
-            shallow_end_lng=to_decimal(t_info.get('shallow_end_lng')),
-            deep_start_lat=to_decimal(t_info.get('deep_start_lat')),
-            deep_start_lng=to_decimal(t_info.get('deep_start_lng')),
-            deep_end_lat=to_decimal(t_info.get('deep_end_lat')),
-            deep_end_lng=to_decimal(t_info.get('deep_end_lng')),
-            shallow_depth=to_decimal(t_info.get('shallow_depth')),
-            deep_depth=to_decimal(t_info.get('deep_depth')),
+            depth=t_info.get('depth', 'shallow'),
+            sheet_name=t_info.get('sheet_name') or None,
+            start_lat=_dec(t_info.get('start_lat')),
+            start_lng=_dec(t_info.get('start_lng')),
+            end_lat=_dec(t_info.get('end_lat')),
+            end_lng=_dec(t_info.get('end_lng')),
+            length=_dec(t_info.get('length'), '0.01'),
+            depth_m=_dec(t_info.get('depth_m'), '0.01'),
         )
 
-        # Move shallow excel
-        shallow_src = os.path.join(pending['tmp_dir'], f't{t_num}_shallow.xlsx')
-        if not os.path.exists(shallow_src):
-            shallow_src = os.path.join(pending['tmp_dir'], f't{t_num}_shallow.xls')
-        if os.path.exists(shallow_src):
+        # Move the CPCe Excel.
+        excel_src = None
+        for cand in (os.path.join(pending['tmp_dir'], f't{t_num}.xlsx'),
+                     os.path.join(pending['tmp_dir'], f't{t_num}.xls')):
+            if os.path.exists(cand):
+                excel_src = cand
+                break
+        if excel_src:
             dest_dir = os.path.join(settings.MEDIA_ROOT, 'assessments', 'transect_excel', str(assessment.id))
             os.makedirs(dest_dir, exist_ok=True)
-            ext = os.path.splitext(shallow_src)[1]
-            dest = os.path.join(dest_dir, f't{t_num}_shallow{ext}')
-            shutil.move(shallow_src, dest)
-            transect.shallow_excel = os.path.join('assessments', 'transect_excel', str(assessment.id), f't{t_num}_shallow{ext}')
-
-        # Move deep excel
-        deep_src = os.path.join(pending['tmp_dir'], f't{t_num}_deep.xlsx')
-        if not os.path.exists(deep_src):
-            deep_src = os.path.join(pending['tmp_dir'], f't{t_num}_deep.xls')
-        if os.path.exists(deep_src):
-            dest_dir = os.path.join(settings.MEDIA_ROOT, 'assessments', 'transect_excel', str(assessment.id))
-            os.makedirs(dest_dir, exist_ok=True)
-            ext = os.path.splitext(deep_src)[1]
-            dest = os.path.join(dest_dir, f't{t_num}_deep{ext}')
-            shutil.move(deep_src, dest)
-            transect.deep_excel = os.path.join('assessments', 'transect_excel', str(assessment.id), f't{t_num}_deep{ext}')
+            ext = os.path.splitext(excel_src)[1]
+            dest = os.path.join(dest_dir, f't{t_num}{ext}')
+            shutil.move(excel_src, dest)
+            transect.excel = os.path.join('assessments', 'transect_excel', str(assessment.id), f't{t_num}{ext}')
 
         transect.save()
+
+        # Move the 50 CPCe `.cpc` source files for this transect.
+        cpce_tmps = t_info.get('cpce_cpc_tmps', [])
+        cpce_filenames = t_info.get('cpce_cpc_filenames', [])
+        if cpce_tmps:
+            cpce_dest_dir = os.path.join(settings.MEDIA_ROOT, 'assessments', 'cpce_cpc', str(assessment.id), f't{t_num}')
+            os.makedirs(cpce_dest_dir, exist_ok=True)
+            cpce_image_tmps = t_info.get('cpce_image_tmps', [])
+            cpce_image_filenames = t_info.get('cpce_image_filenames', [])
+            image_map = {}
+            for img_src, img_name in zip(cpce_image_tmps, cpce_image_filenames):
+                image_map.setdefault(_cpc_match_key(img_name), (img_src, img_name))
+            img_dest_dir = os.path.join(settings.MEDIA_ROOT, 'assessments', 'cpce_images', str(assessment.id), f't{t_num}')
+            for idx, cpce_src in enumerate(cpce_tmps):
+                if not os.path.exists(cpce_src):
+                    continue
+                cpce_dest_name = f'cpce_{idx + 1}.cpc'
+                cpce_dest = os.path.join(cpce_dest_dir, cpce_dest_name)
+                cpce_name = cpce_filenames[idx] if idx < len(cpce_filenames) else cpce_dest_name
+                # Copy first so we can read the `.cpc` to find its original image reference.
+                shutil.copy2(cpce_src, cpce_dest)
+                keys = {
+                    _cpc_match_key(cpce_name),
+                    _cpc_match_key(cpce_dest_name),
+                    _cpc_match_key(_cpc_referenced_image_name(cpce_src)),
+                }
+                img_rel = None
+                img_src = next((image_map[k][0] for k in keys if k in image_map), None)
+                img_orig_name = next((image_map[k][1] for k in keys if k in image_map), None)
+                if img_src and os.path.exists(img_src):
+                    os.makedirs(img_dest_dir, exist_ok=True)
+                    img_ext = os.path.splitext(img_src)[1].lower()
+                    img_dest_name = f'cpce_{idx + 1}{img_ext}'
+                    img_dest = os.path.join(img_dest_dir, img_dest_name)
+                    shutil.copy2(img_src, img_dest)
+                    img_rel = os.path.join('assessments', 'cpce_images', str(assessment.id), f't{t_num}', img_dest_name)
+                cpce_obj = TransectCPCEFile.objects.create(
+                    transect=transect,
+                    file=os.path.join('assessments', 'cpce_cpc', str(assessment.id), f't{t_num}', cpce_dest_name),
+                    name=cpce_name,
+                    order=idx + 1,
+                )
+                if img_rel:
+                    cpce_obj.image = img_rel
+                    cpce_obj.save(update_fields=['image'])
+            shutil.rmtree(os.path.join(pending['tmp_dir'], f't{t_num}_cpce_cpc'), ignore_errors=True)
+            shutil.rmtree(os.path.join(pending['tmp_dir'], f't{t_num}_cpce_images'), ignore_errors=True)
+
+        # Store the CPCe RESULTS SUMMARY CHART now so it is visible even before approval.
+        if transect.excel:
+            try:
+                parsed_t = parse_cpce_workbook(transect.excel.path, transect.transect_number,
+                                               sheet_name=transect.sheet_name)
+                if parsed_t:
+                    transect.summary = {
+                        'major': parsed_t['major'],
+                        'total_points': parsed_t['total_points'],
+                    }
+                    transect.save(update_fields=['summary'])
+            except Exception:
+                pass
 
     # Cleanup
     tmp_dir = pending.get('tmp_dir')
@@ -2567,6 +3185,9 @@ def confirm_assessment(request):
         messages.success(request, f'Assessment auto-approved with {len(pending["transects"])} transect(s). {species_count} sub category record(s) created.')
     else:
         messages.success(request, f'Assessment submitted for review with {len(pending["transects"])} transect(s). Sub categories will be recorded upon approval.')
+    # Remember the methodology author for reuse in the picker.
+    if pending.get('methodology_author'):
+        MethodologyAuthor.objects.get_or_create(name=pending['methodology_author'])
 
     notify_assessment_refresh('submit')
 
@@ -2596,14 +3217,11 @@ def get_transect_suggestions(request):
         suggestions.append({
             'id': btc.id,
             'date': btc.created_at.strftime('%b %d, %Y') if btc.created_at else 'Unknown',
-            'shallow_start_lat': str(btc.shallow_start_lat) if btc.shallow_start_lat else None,
-            'shallow_start_lng': str(btc.shallow_start_lng) if btc.shallow_start_lng else None,
-            'shallow_end_lat': str(btc.shallow_end_lat) if btc.shallow_end_lat else None,
-            'shallow_end_lng': str(btc.shallow_end_lng) if btc.shallow_end_lng else None,
-            'deep_start_lat': str(btc.deep_start_lat) if btc.deep_start_lat else None,
-            'deep_start_lng': str(btc.deep_start_lng) if btc.deep_start_lng else None,
-            'deep_end_lat': str(btc.deep_end_lat) if btc.deep_end_lat else None,
-            'deep_end_lng': str(btc.deep_end_lng) if btc.deep_end_lng else None,
+            'depth': btc.depth,
+            'start_lat': str(btc.start_lat) if btc.start_lat else None,
+            'start_lng': str(btc.start_lng) if btc.start_lng else None,
+            'end_lat': str(btc.end_lat) if btc.end_lat else None,
+            'end_lng': str(btc.end_lng) if btc.end_lng else None,
         })
 
     return JsonResponse({'suggestions': suggestions})
@@ -2625,31 +3243,22 @@ def check_reference_match(request):
         except Exception:
             return None
 
-    shallow_start_lat = to_decimal(request.GET.get('shallow_start_lat'))
-    shallow_start_lng = to_decimal(request.GET.get('shallow_start_lng'))
-    shallow_end_lat = to_decimal(request.GET.get('shallow_end_lat'))
-    shallow_end_lng = to_decimal(request.GET.get('shallow_end_lng'))
-    deep_start_lat = to_decimal(request.GET.get('deep_start_lat'))
-    deep_start_lng = to_decimal(request.GET.get('deep_start_lng'))
-    deep_end_lat = to_decimal(request.GET.get('deep_end_lat'))
-    deep_end_lng = to_decimal(request.GET.get('deep_end_lng'))
+    start_lat = to_decimal(request.GET.get('start_lat'))
+    start_lng = to_decimal(request.GET.get('start_lng'))
+    end_lat = to_decimal(request.GET.get('end_lat'))
+    end_lng = to_decimal(request.GET.get('end_lng'))
 
     # Need at least 2 filled to attempt a match
-    filled = sum(1 for v in [shallow_start_lat, shallow_start_lng, shallow_end_lat, shallow_end_lng,
-                              deep_start_lat, deep_start_lng, deep_end_lat, deep_end_lng] if v is not None)
+    filled = sum(1 for v in [start_lat, start_lng, end_lat, end_lng] if v is not None)
     if filled < 2:
         return JsonResponse({'match': None})
 
     match = BarangayTransect.objects.filter(
         barangay_id=barangay_id,
-        shallow_start_lat=shallow_start_lat,
-        shallow_start_lng=shallow_start_lng,
-        shallow_end_lat=shallow_end_lat,
-        shallow_end_lng=shallow_end_lng,
-        deep_start_lat=deep_start_lat,
-        deep_start_lng=deep_start_lng,
-        deep_end_lat=deep_end_lat,
-        deep_end_lng=deep_end_lng,
+        start_lat=start_lat,
+        start_lng=start_lng,
+        end_lat=end_lat,
+        end_lng=end_lng,
     ).first()
 
     if match:
@@ -2658,14 +3267,11 @@ def check_reference_match(request):
             'ref_id': match.id,
             'date': match.created_at.strftime('%b %d, %Y') if match.created_at else 'Unknown',
             'source': match.source,
-            'shallow_start_lat': str(match.shallow_start_lat) if match.shallow_start_lat else None,
-            'shallow_start_lng': str(match.shallow_start_lng) if match.shallow_start_lng else None,
-            'shallow_end_lat': str(match.shallow_end_lat) if match.shallow_end_lat else None,
-            'shallow_end_lng': str(match.shallow_end_lng) if match.shallow_end_lng else None,
-            'deep_start_lat': str(match.deep_start_lat) if match.deep_start_lat else None,
-            'deep_start_lng': str(match.deep_start_lng) if match.deep_start_lng else None,
-            'deep_end_lat': str(match.deep_end_lat) if match.deep_end_lat else None,
-            'deep_end_lng': str(match.deep_end_lng) if match.deep_end_lng else None,
+            'depth': match.depth,
+            'start_lat': str(match.start_lat) if match.start_lat else None,
+            'start_lng': str(match.start_lng) if match.start_lng else None,
+            'end_lat': str(match.end_lat) if match.end_lat else None,
+            'end_lng': str(match.end_lng) if match.end_lng else None,
         })
 
     return JsonResponse({'match': None})
@@ -2832,30 +3438,27 @@ def contributor_assessment_detail(request, assessment_id):
     has_species_records = TransectSpecies.objects.filter(transect__assessment=assessment).exists()
     if not has_species_records:
         for transect in transects:
-            if transect.shallow_excel and os.path.exists(transect.shallow_excel.path):
-                sp, _ = parse_cpc_excel(transect.shallow_excel.path)
-                for s in sp:
-                    s['depth'] = 'Shallow'
+            if transect.excel and os.path.exists(transect.excel.path):
+                parsed = parse_cpce_workbook(transect.excel.path, transect.transect_number,
+                                              sheet_name=transect.sheet_name)
+                for s in coral_species(parsed or {}):
+                    s['depth'] = 'N/A' if transect.depth == 'na' else transect.get_depth_display()
+                    s['depth_key'] = transect.depth
                     s['transect_id'] = transect.id
                     s['transect_number'] = transect.transect_number
-                    s['display_sub_category'] = Species._sentence_case(s['sub_category'])
-                    s['display_major_category'] = Species._sentence_case(s['major_category'])
-                    parsed_species.append(s)
-            if transect.deep_excel and os.path.exists(transect.deep_excel.path):
-                sp, _ = parse_cpc_excel(transect.deep_excel.path)
-                for s in sp:
-                    s['depth'] = 'Deep'
-                    s['transect_id'] = transect.id
-                    s['transect_number'] = transect.transect_number
-                    s['display_sub_category'] = Species._sentence_case(s['sub_category'])
-                    s['display_major_category'] = Species._sentence_case(s['major_category'])
+                    s['display_sub_category'] = Species._sentence_case(s['name'])
+                    s['display_major_category'] = Species._sentence_case(
+                        CODE_FAMILY.get(s['code'], 'OTHER CORALS WITH NO SPECIFIC GENUS'))
+                    s['cover'] = s['percent']
                     parsed_species.append(s)
 
+    _ensure_transect_summaries(transects)
     return render(request, 'contributor/assessment_detail.html', {
         'assessment': assessment,
         'transects': transects,
         'parsed_species': parsed_species,
         'has_species_records': has_species_records,
+        'overall_summary': _overall_cpce_summary(transects),
         **_assessment_boundary_context(assessment),
     })
 
@@ -2898,12 +3501,8 @@ def delete_assessment(request, assessment_id):
             if img_path and os.path.exists(img_path):
                 os.remove(img_path)
         for transect in assessment.transects.all():
-            if transect.shallow_excel:
-                path = transect.shallow_excel.path if hasattr(transect.shallow_excel, 'path') else None
-                if path and os.path.exists(path):
-                    os.remove(path)
-            if transect.deep_excel:
-                path = transect.deep_excel.path if hasattr(transect.deep_excel, 'path') else None
+            if transect.excel:
+                path = transect.excel.path if hasattr(transect.excel, 'path') else None
                 if path and os.path.exists(path):
                     os.remove(path)
 
@@ -2956,7 +3555,7 @@ def edit_assessment(request, assessment_id):
         contributor_ids.append(str(c.id))
         contributor_names.append(c.get_full_name() or str(c.id))
 
-    transects = assessment.transects.prefetch_related('species_data', 'species_data__species').all()
+    transects = assessment.transects.prefetch_related('species_data', 'species_data__species', 'cpce_files').all()
     max_num = max((t.transect_number for t in transects), default=0)
 
     # Existing images with URLs (removal tracked client-side by id)
@@ -2977,18 +3576,18 @@ def edit_assessment(request, assessment_id):
         block = {
             'key': f't{t.id}', 'id': t.id, 'transect_number': t.transect_number,
             'remove': False, 'existing': True, 'transect': t,
-            'shallow_start_lat': str(t.shallow_start_lat) if t.shallow_start_lat else '',
-            'shallow_start_lng': str(t.shallow_start_lng) if t.shallow_start_lng else '',
-            'shallow_end_lat': str(t.shallow_end_lat) if t.shallow_end_lat else '',
-            'shallow_end_lng': str(t.shallow_end_lng) if t.shallow_end_lng else '',
-            'deep_start_lat': str(t.deep_start_lat) if t.deep_start_lat else '',
-            'deep_start_lng': str(t.deep_start_lng) if t.deep_start_lng else '',
-            'deep_end_lat': str(t.deep_end_lat) if t.deep_end_lat else '',
-            'deep_end_lng': str(t.deep_end_lng) if t.deep_end_lng else '',
-            'shallow_depth': str(t.shallow_depth) if t.shallow_depth else '',
-            'deep_depth': str(t.deep_depth) if t.deep_depth else '',
-            'shallow_excel_name': os.path.basename(t.shallow_excel.name) if t.shallow_excel else '',
-            'deep_excel_name': os.path.basename(t.deep_excel.name) if t.deep_excel else '',
+            'depth': t.depth,
+            'start_lat': str(t.start_lat) if t.start_lat else '',
+            'start_lng': str(t.start_lng) if t.start_lng else '',
+            'end_lat': str(t.end_lat) if t.end_lat else '',
+            'end_lng': str(t.end_lng) if t.end_lng else '',
+            'length': str(t.length) if t.length else '',
+            'depth_m': str(t.depth_m) if t.depth_m else '',
+            'excel_name': os.path.basename(t.excel.name) if t.excel else '',
+            'sheet_name': t.sheet_name or '',
+            'cpce_count': t.cpce_files.count(),
+            'cpce_names': [f.name or os.path.basename(f.file.name) for f in t.cpce_files.all()],
+            'cpce_image_count': sum(1 for f in t.cpce_files.all() if f.image),
         }
         db_blocks.append(block)
 
@@ -2999,6 +3598,7 @@ def edit_assessment(request, assessment_id):
         assessment_date = request.POST.get('assessment_date', '').strip()
         methodology = request.POST.get('methodology', 'photo_quadrat')
         methodology_other = request.POST.get('methodology_other', '').strip()
+        methodology_author, _is_custom_methodology_author = _methodology_author_from_post(request.POST)
         is_custom_methodology = False
         if methodology == 'other':
             if not methodology_other:
@@ -3074,25 +3674,41 @@ def edit_assessment(request, assessment_id):
                 block = {
                     'key': key, 'id': t_id, 'transect_number': transect.transect_number,
                     'remove': remove, 'existing': True, 'transect': transect,
+                    'depth': transect.depth,
                 }
             else:
                 block = {
                     'key': key, 'id': None, 'transect_number': next_new,
                     'remove': remove, 'existing': False, 'transect': None,
+                    'depth': 'shallow',
                 }
                 next_new += 1
 
             if block['existing'] and block['transect']:
-                block['shallow_excel_name'] = os.path.basename(block['transect'].shallow_excel.name) if block['transect'].shallow_excel else ''
-                block['deep_excel_name'] = os.path.basename(block['transect'].deep_excel.name) if block['transect'].deep_excel else ''
+                block['excel_name'] = os.path.basename(block['transect'].excel.name) if block['transect'].excel else ''
             else:
-                block['shallow_excel_name'] = ''
-                block['deep_excel_name'] = ''
+                block['excel_name'] = ''
 
-            for depth in ('shallow', 'deep'):
-                for part in ('start_lat', 'start_lng', 'end_lat', 'end_lng'):
-                    block[f'{depth}_{part}'] = request.POST.get(f'{key}_{depth}_{part}')
-                block[f'{depth}_depth'] = (request.POST.get(f'{key}_{depth}_depth') or '').strip()
+            depth_val = (request.POST.get(f'{key}_depth') or '').strip()
+            if depth_val in ('shallow', 'deep', 'na'):
+                block['depth'] = depth_val
+            for part in ('start_lat', 'start_lng', 'end_lat', 'end_lng'):
+                block[part] = request.POST.get(f'{key}_{part}')
+            block['length'] = (request.POST.get(f'{key}_length') or '').strip()
+            block['depth_m'] = (request.POST.get(f'{key}_depth_m') or '').strip()
+            block['sheet_name'] = (request.POST.get(f'{key}_sheet') or '').strip()
+            block['cpce_cpc_files'] = request.FILES.getlist(f'{key}_cpce_cpc')
+            block['cpce_image_files'] = request.FILES.getlist(f'{key}_cpce_images')
+            existing_cpce = list(block['transect'].cpce_files.all()) if (block['existing'] and block['transect']) else []
+            block['cpce_existing_count'] = len(existing_cpce)
+            block['cpce_count'] = len(block['cpce_cpc_files']) if block['cpce_cpc_files'] else len(existing_cpce)
+            block['cpce_names'] = [f.name for f in block['cpce_cpc_files']] if block['cpce_cpc_files'] else [
+                (f.name or os.path.basename(f.file.name)) for f in existing_cpce]
+            block['cpce_image_count'] = (
+                len(block['cpce_image_files']) if block['cpce_image_files']
+                else sum(1 for f in existing_cpce if f.image)
+            )
+            block['cpce_replaced'] = bool(block['cpce_cpc_files'])
             blocks.append(block)
 
         if not blocks:
@@ -3103,10 +3719,8 @@ def edit_assessment(request, assessment_id):
                     continue
                 # Coordinate validation (reuse add_transect rules)
                 coord_fields = [
-                    ('shallow_start_lat', -90, 90), ('shallow_start_lng', -180, 180),
-                    ('shallow_end_lat', -90, 90), ('shallow_end_lng', -180, 180),
-                    ('deep_start_lat', -90, 90), ('deep_start_lng', -180, 180),
-                    ('deep_end_lat', -90, 90), ('deep_end_lng', -180, 180),
+                    ('start_lat', -90, 90), ('start_lng', -180, 180),
+                    ('end_lat', -90, 90), ('end_lng', -180, 180),
                 ]
                 for field, min_v, max_v in coord_fields:
                     val = (block.get(field) or '').strip()
@@ -3119,30 +3733,53 @@ def edit_assessment(request, assessment_id):
                                 errors.append(f'Transect {block["transect_number"]}: {field.replace("_", " ").title()} must be between {min_v} and {max_v}.')
                         except (TypeError, ValueError):
                             errors.append(f'Transect {block["transect_number"]}: {field.replace("_", " ").title()} must be a valid number.')
-                for label, val in (('Shallow depth', block.get('shallow_depth')), ('Deep depth', block.get('deep_depth'))):
+                for label, val, mx in (('Length', block.get('length'), 10000), ('Depth', block.get('depth_m'), 500)):
                     if val and val.strip() != '':
                         try:
                             num = float(val)
-                            if num <= 0 or num > 500:
-                                errors.append(f'Transect {block["transect_number"]}: {label} must be between 0 and 500 meters.')
+                            if num < 0 or num > mx:
+                                errors.append(f'Transect {block["transect_number"]}: {label} must be between 0 and {mx} meters.')
                         except (TypeError, ValueError):
                             errors.append(f'Transect {block["transect_number"]}: {label} must be a valid number.')
-                # Excel files (existing transects keep current file unless replaced;
-                # new transects require both shallow and deep files)
-                for depth in ('shallow', 'deep'):
-                    f = request.FILES.get(f'{block["key"]}_{depth}_excel')
-                    block[f'{depth}_excel_file'] = f
-                    if f:
-                        if f.size > 5 * 1024 * 1024:
-                            errors.append(f'Excel file "{f.name}" must be under 5 MB.')
-                        if not f.name.lower().endswith(('.xlsx', '.xls')):
-                            errors.append(f'File "{f.name}" is not a valid Excel file.')
-                        elif f.size <= 5 * 1024 * 1024:
-                            content_errors = _excel_content_errors(f)
-                            if content_errors:
-                                errors.append(f'Transect {block["transect_number"]}: Invalid {depth} Excel file - {" | ".join(content_errors)}.')
-                    elif not block['existing']:
-                        errors.append(f'Transect {block["transect_number"]}: Both shallow and deep Excel files are required for a new transect.')
+                # Excel file (existing transects keep current file unless replaced;
+                # new transects require one CPCe Excel file)
+                f = request.FILES.get(f'{block["key"]}_excel')
+                block['excel_file'] = f
+                if f:
+                    if f.size > 5 * 1024 * 1024:
+                        errors.append(f'Excel file "{f.name}" must be under 5 MB.')
+                    if not f.name.lower().endswith(('.xlsx', '.xls')):
+                        errors.append(f'File "{f.name}" is not a valid Excel file.')
+                    elif f.size <= 5 * 1024 * 1024:
+                        content_errors = _excel_content_errors(f, block.get('sheet_name'))
+                        if content_errors:
+                            errors.append(f'Transect {block["transect_number"]}: Invalid Excel file - {" | ".join(content_errors)}.')
+                elif not block['existing']:
+                    errors.append(f'Transect {block["transect_number"]}: A CPCe Excel file is required for a new transect.')
+
+                # CPCe `.cpc` source files: exactly 50 per transect. A replacement
+                # upload must be a full set; otherwise the existing set is kept.
+                cpc_files = block.get('cpce_cpc_files') or []
+                if cpc_files:
+                    if len(cpc_files) != 50:
+                        errors.append(f'Transect {block["transect_number"]}: Upload exactly 50 CPCe .cpc files when replacing them (you selected {len(cpc_files)}).')
+                    for cf in cpc_files:
+                        if not cf.name.lower().endswith('.cpc'):
+                            errors.append(f'Transect {block["transect_number"]}: "{cf.name}" is not a CPCe .cpc file.')
+                        elif cf.size > 5 * 1024 * 1024:
+                            errors.append(f'Transect {block["transect_number"]}: CPCe file "{cf.name}" must be under 5 MB.')
+                        elif not _is_valid_cpc(cf):
+                            errors.append(f'Transect {block["transect_number"]}: "{cf.name}" is not a valid CPCe .cpc (no readable point data).')
+                elif block.get('cpce_existing_count', 0) != 50:
+                    errors.append(
+                        f'Transect {block["transect_number"]}: Exactly 50 CPCe .cpc files are required '
+                        f'(currently {block.get("cpce_existing_count", 0)}). Upload a set of 50.'
+                    )
+                for imf in (block.get('cpce_image_files') or []):
+                    if not imf.name.lower().endswith(('.jpg', '.jpeg', '.png')):
+                        errors.append(f'Transect {block["transect_number"]}: CPCe source image "{imf.name}" must be .JPG, .JPEG, or .PNG.')
+                    elif imf.size > 25 * 1024 * 1024:
+                        errors.append(f'Transect {block["transect_number"]}: CPCe source image "{imf.name}" must be under 25 MB.')
 
         if errors:
             return render(request, 'contributor/edit_assessment.html', {
@@ -3194,17 +3831,39 @@ def edit_assessment(request, assessment_id):
                     fh.write(chunk)
 
         for block in blocks:
-            for depth in ('shallow', 'deep'):
-                f = block.get(f'{depth}_excel_file')
-                if f:
-                    ext = os.path.splitext(f.name)[1]
-                    p = os.path.join(stash_dir, f'{block["key"]}_{depth}{ext}')
-                    with open(p, 'wb') as fh:
-                        for chunk in f.chunks():
-                            fh.write(chunk)
-                    block[f'{depth}_stash_path'] = p
-                else:
-                    block[f'{depth}_stash_path'] = None
+            f = block.get('excel_file')
+            if f:
+                ext = os.path.splitext(f.name)[1]
+                p = os.path.join(stash_dir, f'{block["key"]}{ext}')
+                with open(p, 'wb') as fh:
+                    for chunk in f.chunks():
+                        fh.write(chunk)
+                block['stash_path'] = p
+            else:
+                block['stash_path'] = None
+
+            cpce_paths, cpce_names = [], []
+            for i, cf in enumerate(block.get('cpce_cpc_files') or []):
+                dest = os.path.join(stash_dir, f'{block["key"]}_cpc_{i}.cpc')
+                with open(dest, 'wb') as fh:
+                    for chunk in cf.chunks():
+                        fh.write(chunk)
+                cpce_paths.append(dest)
+                cpce_names.append(cf.name)
+            block['cpce_cpc_paths'] = cpce_paths
+            block['cpce_cpc_filenames'] = cpce_names
+
+            image_paths, image_names = [], []
+            for i, imf in enumerate(block.get('cpce_image_files') or []):
+                ext = os.path.splitext(imf.name)[1].lower()
+                dest = os.path.join(stash_dir, f'{block["key"]}_img_{i}{ext}')
+                with open(dest, 'wb') as fh:
+                    for chunk in imf.chunks():
+                        fh.write(chunk)
+                image_paths.append(dest)
+                image_names.append(imf.name)
+            block['cpce_image_paths'] = image_paths
+            block['cpce_image_filenames'] = image_names
 
         stash_blocks = []
         for block in blocks:
@@ -3214,20 +3873,21 @@ def edit_assessment(request, assessment_id):
                 'transect_number': block['transect_number'],
                 'remove': bool(block['remove']),
                 'existing': bool(block['existing']),
-                'shallow_excel_name': block.get('shallow_excel_name', ''),
-                'deep_excel_name': block.get('deep_excel_name', ''),
-                'shallow_start_lat': block.get('shallow_start_lat'),
-                'shallow_start_lng': block.get('shallow_start_lng'),
-                'shallow_end_lat': block.get('shallow_end_lat'),
-                'shallow_end_lng': block.get('shallow_end_lng'),
-                'deep_start_lat': block.get('deep_start_lat'),
-                'deep_start_lng': block.get('deep_start_lng'),
-                'deep_end_lat': block.get('deep_end_lat'),
-                'deep_end_lng': block.get('deep_end_lng'),
-                'shallow_depth': block.get('shallow_depth'),
-                'deep_depth': block.get('deep_depth'),
-                'shallow_stash_path': block.get('shallow_stash_path'),
-                'deep_stash_path': block.get('deep_stash_path'),
+                'depth': block.get('depth'),
+                'excel_name': block.get('excel_name', ''),
+                'sheet_name': block.get('sheet_name', ''),
+                'start_lat': block.get('start_lat'),
+                'start_lng': block.get('start_lng'),
+                'end_lat': block.get('end_lat'),
+                'end_lng': block.get('end_lng'),
+                'length': block.get('length'),
+                'depth_m': block.get('depth_m'),
+                'stash_path': block.get('stash_path'),
+                'cpce_cpc_paths': block.get('cpce_cpc_paths') or [],
+                'cpce_cpc_filenames': block.get('cpce_cpc_filenames') or [],
+                'cpce_image_paths': block.get('cpce_image_paths') or [],
+                'cpce_image_filenames': block.get('cpce_image_filenames') or [],
+                'cpce_existing_count': block.get('cpce_existing_count', 0),
             })
 
         stash = {
@@ -3237,6 +3897,7 @@ def edit_assessment(request, assessment_id):
             'parsed_date': parsed_date.isoformat() if parsed_date else None,
             'methodology': methodology,
             'is_custom_methodology': is_custom_methodology,
+            'methodology_author': methodology_author,
             'description': description,
             'contributor_ids': contributor_ids,
             'contributor_names': contributor_names,
@@ -3251,17 +3912,22 @@ def edit_assessment(request, assessment_id):
         preview_blocks, dup_warnings, species_count = _build_edit_preview(assessment, stash)
         request.session['edit_stash'] = stash
 
+        active_blocks = [b for b in preview_blocks if not b.get('remove')]
+        overall_summary = _overall_cpce_summary(active_blocks)
+
         from . import context_processors as _cp
         return render(request, 'contributor/edit_confirm.html', {
             'assessment': assessment,
             'blocks': preview_blocks,
             'dup_warnings': dup_warnings,
             'species_count': species_count,
+            'overall_summary': overall_summary,
             'municipality': Municipality.objects.get(id=municipality_id),
             'barangay': Barangay.objects.get(id=barangay_id),
             'methodology': methodology,
             'methodology_choices': Assessment.METHODOLOGY_CHOICES,
             'methodology_display': dict(Assessment.METHODOLOGY_CHOICES).get(methodology, methodology),
+            'methodology_author': methodology_author,
             'assessment_date': parsed_date or assessment.assessment_date,
             'base_template': _cp.role_base_template(request)['base_template'],
             'role_label': _cp.role_base_template(request)['role_label'],
@@ -3276,6 +3942,7 @@ def edit_assessment(request, assessment_id):
         'barangays': barangays,
         'methodology_choices': Assessment.METHODOLOGY_CHOICES,
         'custom_methodologies': custom_methodologies,
+        'methodology_authors': methodology_author_options(assessment.methodology_author),
         'transects': transects,
         'existing_images': existing_images,
         'thesis_url': thesis_url,
@@ -3284,6 +3951,8 @@ def edit_assessment(request, assessment_id):
         'blocks': db_blocks,
         'meth_value': 'other' if not known_methods or assessment.methodology not in known_methods else assessment.methodology,
         'meth_other': '' if assessment.methodology in known_methods else assessment.methodology,
+        'auth_value': _auth_value(assessment.methodology_author),
+        'auth_other': assessment.methodology_author or '',
         'sel_province_id': municipality.province_id,
         'sel_municipality_id': municipality_id,
         'sel_barangay_id': barangay_id,
@@ -3294,36 +3963,60 @@ def edit_assessment(request, assessment_id):
 def _build_edit_preview(assessment, stash):
     """Parse species for every transect in a stashed edit and run duplicate
     detection. Returns (preview_blocks, dup_warnings, species_count)."""
-    def _parse_path(path):
+    def _parse_path(path, transect_number=None, sheet_name=None):
         try:
-            species, _ = parse_cpc_excel(path)
-            for _sp in species:
-                _sp['display_sub_category'] = Species._sentence_case(_sp['sub_category'])
-                _sp['display_major_category'] = Species._sentence_case(_sp['major_category'])
+            parsed = parse_cpce_workbook(path, transect_number, sheet_name=sheet_name or None)
+            species = []
+            for sp in coral_species(parsed or {}):
+                family = CODE_FAMILY.get(sp['code'], 'OTHER CORALS WITH NO SPECIFIC GENUS')
+                species.append({
+                    'sub_category': sp['name'],
+                    'major_category': family,
+                    'cover': round(float(sp['percent']), 4),
+                    'display_sub_category': Species._sentence_case(sp['name']),
+                    'display_major_category': Species._sentence_case(family),
+                })
             return species
         except Exception:
             return []
+
+    def _summary_for_path(path, transect_number=None, sheet_name=None):
+        try:
+            parsed = parse_cpce_workbook(path, transect_number, sheet_name=sheet_name or None)
+            if parsed:
+                return {'major': parsed.get('major') or [], 'total_points': parsed.get('total_points')}
+        except Exception:
+            pass
+        return {'major': [], 'total_points': None}
 
     preview_blocks = []
     for sb in stash['blocks']:
         pb = dict(sb)
         if pb['remove']:
-            pb['shallow_species'] = []
-            pb['deep_species'] = []
+            pb['species'] = []
         else:
-            for depth in ('shallow', 'deep'):
-                path = pb.get(f'{depth}_stash_path')
-                if not path and pb.get('id'):
-                    t_obj = Transect.objects.filter(id=pb['id']).first()
-                    if t_obj:
-                        fld = t_obj.shallow_excel if depth == 'shallow' else t_obj.deep_excel
-                        path = fld.path if (fld and hasattr(fld, 'path')) else None
-                if path and os.path.exists(path):
-                    species = _parse_path(path)
-                else:
-                    species = []
-                pb[f'{depth}_species'] = species
-                pb[f'{depth}_count'] = len(species)
+            path = pb.get('stash_path')
+            if not path and pb.get('id'):
+                t_obj = Transect.objects.filter(id=pb['id']).first()
+                if t_obj:
+                    fld = t_obj.excel
+                    path = fld.path if (fld and hasattr(fld, 'path')) else None
+            pb['summary'] = _summary_for_path(path, pb.get('transect_number'), pb.get('sheet_name')) if (path and os.path.exists(path)) else {'major': [], 'total_points': None}
+            species = _parse_path(path, pb.get('transect_number'), pb.get('sheet_name')) if (path and os.path.exists(path)) else []
+            pb['species'] = species
+        pb['count'] = len(pb.get('species', []))
+        pb['cpce_count'] = len(pb.get('cpce_cpc_paths') or []) or pb.get('cpce_existing_count', 0)
+        pb['cpce_replaced'] = bool(pb.get('cpce_cpc_paths'))
+        pb['cpce_image_count'] = len(pb.get('cpce_image_paths') or [])
+        pb['existing_cpce'] = []
+        if not pb.get('cpce_cpc_paths') and pb.get('id'):
+            t_obj = Transect.objects.filter(id=pb['id']).first()
+            if t_obj:
+                pb['existing_cpce'] = [
+                    {'id': c.id, 'name': c.name or os.path.basename(c.file.name), 'has_image': bool(c.image)}
+                    for c in t_obj.cpce_files.all()
+                ]
+        pb['cpce_names_display'] = list(pb.get('cpce_cpc_filenames') or [x['name'] for x in pb['existing_cpce']])
         preview_blocks.append(pb)
 
     dup_warnings = []
@@ -3331,18 +4024,14 @@ def _build_edit_preview(assessment, stash):
         if pb['remove']:
             continue
         others = [o for o in preview_blocks if o is not pb and not o['remove']]
-        for depth in ('shallow', 'deep'):
-            if pb.get(f'{depth}_species'):
-                dup_warnings.extend(check_duplicate_species(
-                    pb[f'{depth}_species'], depth, others,
-                    barangay_id=stash.get('barangay_id'),
-                    assessment_id=assessment.id))
+        if pb.get('species'):
+            dup_warnings.extend(check_duplicate_species(
+                pb['species'], pb.get('depth', 'shallow'), others,
+                barangay_id=stash.get('barangay_id'),
+                assessment_id=assessment.id))
     dup_warnings = list(dict.fromkeys(dup_warnings))
 
-    species_count = sum(
-        pb.get('shallow_count', 0) + pb.get('deep_count', 0)
-        for pb in preview_blocks
-    )
+    species_count = sum(pb.get('count', 0) for pb in preview_blocks)
     return preview_blocks, dup_warnings, species_count
 
 
@@ -3357,6 +4046,7 @@ def _finalize_edit_save(request, assessment, stash):
     if stash.get('parsed_date'):
         assessment.assessment_date = _dt.strptime(stash['parsed_date'], '%Y-%m-%d').date()
     assessment.methodology = stash['methodology']
+    assessment.methodology_author = stash.get('methodology_author')
     assessment.description = stash.get('description', '')
     assessment.status = 'submitted'
     assessment.reviewed_by = None
@@ -3411,12 +4101,12 @@ def _finalize_edit_save(request, assessment, stash):
         )
 
     # Transects: delete removed, update kept, create new
-    def _to_decimal(val):
+    def _to_decimal(val, places='0.00000001'):
         if val is None or val == '':
             return None
         try:
             d = Decimal(str(val))
-            return d.quantize(Decimal('0.00000001'), rounding='ROUND_HALF_UP')
+            return d.quantize(Decimal(places), rounding='ROUND_HALF_UP')
         except Exception:
             return None
 
@@ -3425,63 +4115,157 @@ def _finalize_edit_save(request, assessment, stash):
         if block['remove']:
             t = Transect.objects.filter(id=block['id']).first() if block.get('id') else None
             if t:
-                for fld in (t.shallow_excel, t.deep_excel):
-                    if fld:
-                        p = fld.path if hasattr(fld, 'path') else None
-                        if p and os.path.exists(p):
-                            os.remove(p)
+                fld = t.excel
+                if fld:
+                    p = fld.path if hasattr(fld, 'path') else None
+                    if p and os.path.exists(p):
+                        os.remove(p)
                 t.delete()
             continue
+        depth = block.get('depth') or 'shallow'
         if block.get('id'):
             t = Transect.objects.filter(id=block['id']).first()
             if not t:
                 continue
-            t.shallow_start_lat = _to_decimal(block.get('shallow_start_lat'))
-            t.shallow_start_lng = _to_decimal(block.get('shallow_start_lng'))
-            t.shallow_end_lat = _to_decimal(block.get('shallow_end_lat'))
-            t.shallow_end_lng = _to_decimal(block.get('shallow_end_lng'))
-            t.deep_start_lat = _to_decimal(block.get('deep_start_lat'))
-            t.deep_start_lng = _to_decimal(block.get('deep_start_lng'))
-            t.deep_end_lat = _to_decimal(block.get('deep_end_lat'))
-            t.deep_end_lng = _to_decimal(block.get('deep_end_lng'))
-            t.shallow_depth = _to_decimal(block.get('shallow_depth'))
-            t.deep_depth = _to_decimal(block.get('deep_depth'))
+            t.depth = depth
+            t.sheet_name = block.get('sheet_name') or None
+            t.start_lat = _to_decimal(block.get('start_lat'))
+            t.start_lng = _to_decimal(block.get('start_lng'))
+            t.end_lat = _to_decimal(block.get('end_lat'))
+            t.end_lng = _to_decimal(block.get('end_lng'))
+            t.length = _to_decimal(block.get('length'), '0.01')
+            t.depth_m = _to_decimal(block.get('depth_m'), '0.01')
             t.save()
         else:
             t = Transect.objects.create(
                 assessment=assessment,
                 transect_number=block['transect_number'],
-                shallow_start_lat=_to_decimal(block.get('shallow_start_lat')),
-                shallow_start_lng=_to_decimal(block.get('shallow_start_lng')),
-                shallow_end_lat=_to_decimal(block.get('shallow_end_lat')),
-                shallow_end_lng=_to_decimal(block.get('shallow_end_lng')),
-                deep_start_lat=_to_decimal(block.get('deep_start_lat')),
-                deep_start_lng=_to_decimal(block.get('deep_start_lng')),
-                deep_end_lat=_to_decimal(block.get('deep_end_lat')),
-                deep_end_lng=_to_decimal(block.get('deep_end_lng')),
-                shallow_depth=_to_decimal(block.get('shallow_depth')),
-                deep_depth=_to_decimal(block.get('deep_depth')),
+                depth=depth,
+                sheet_name=block.get('sheet_name') or None,
+                start_lat=_to_decimal(block.get('start_lat')),
+                start_lng=_to_decimal(block.get('start_lng')),
+                end_lat=_to_decimal(block.get('end_lat')),
+                end_lng=_to_decimal(block.get('end_lng')),
+                length=_to_decimal(block.get('length'), '0.01'),
+                depth_m=_to_decimal(block.get('depth_m'), '0.01'),
             )
-        for depth in ('shallow', 'deep'):
-            src = block.get(f'{depth}_stash_path')
-            if src and os.path.exists(src):
-                dest_dir = os.path.join(settings.MEDIA_ROOT, 'assessments', 'transect_excel', assessment_id_str)
-                os.makedirs(dest_dir, exist_ok=True)
-                ext = os.path.splitext(src)[1]
-                dest = os.path.join(dest_dir, f't{block["transect_number"]}_{depth}{ext}')
-                shutil.copyfile(src, dest)
-                rel = os.path.join('assessments', 'transect_excel', assessment_id_str, f't{block["transect_number"]}_{depth}{ext}')
-                if depth == 'shallow':
-                    t.shallow_excel = rel
-                else:
-                    t.deep_excel = rel
-                t.save()
+        src = block.get('stash_path')
+        if src and os.path.exists(src):
+            dest_dir = os.path.join(settings.MEDIA_ROOT, 'assessments', 'transect_excel', assessment_id_str)
+            os.makedirs(dest_dir, exist_ok=True)
+            ext = os.path.splitext(src)[1]
+            dest = os.path.join(dest_dir, f't{block["transect_number"]}{ext}')
+            shutil.copyfile(src, dest)
+            rel = os.path.join('assessments', 'transect_excel', assessment_id_str, f't{block["transect_number"]}{ext}')
+            t.excel = rel
+            t.save()
+
+        # ---- CPCe `.cpc` source files + original images ----
+        cpce_paths = block.get('cpce_cpc_paths') or []
+        cpce_names = block.get('cpce_cpc_filenames') or []
+        cpce_image_paths = block.get('cpce_image_paths') or []
+        cpce_image_filenames = block.get('cpce_image_filenames') or []
+        cpce_dir = os.path.join(settings.MEDIA_ROOT, 'assessments', 'cpce_cpc', assessment_id_str, f't{t.transect_number}')
+        cpce_img_dir = os.path.join(settings.MEDIA_ROOT, 'assessments', 'cpce_images', assessment_id_str, f't{t.transect_number}')
+
+        if cpce_paths:
+            # Full set replacement: drop the old files/images first.
+            for old in list(t.cpce_files.all()):
+                for fld in (old.file, old.image):
+                    try:
+                        p = fld.path if fld else None
+                    except (ValueError, OSError):
+                        p = None
+                    if p and os.path.exists(p):
+                        try:
+                            os.remove(p)
+                        except OSError:
+                            pass
+                old.delete()
+            os.makedirs(cpce_dir, exist_ok=True)
+            image_map = {}
+            for img_src, img_name in zip(cpce_image_paths, cpce_image_filenames):
+                image_map.setdefault(_cpc_match_key(img_name), (img_src, img_name))
+            os.makedirs(cpce_img_dir, exist_ok=True)
+            for idx, cpce_src in enumerate(cpce_paths):
+                if not os.path.exists(cpce_src):
+                    continue
+                cpce_dest_name = f'cpce_{idx + 1}.cpc'
+                cpce_dest = os.path.join(cpce_dir, cpce_dest_name)
+                cpce_name = cpce_names[idx] if idx < len(cpce_names) else cpce_dest_name
+                shutil.copy2(cpce_src, cpce_dest)
+                keys = {
+                    _cpc_match_key(cpce_name),
+                    _cpc_match_key(cpce_dest_name),
+                    _cpc_match_key(_cpc_referenced_image_name(cpce_src)),
+                }
+                img_src = next((image_map[k][0] for k in keys if k in image_map), None)
+                img_rel = None
+                if img_src and os.path.exists(img_src):
+                    img_ext = os.path.splitext(img_src)[1].lower()
+                    img_dest_name = f'cpce_{idx + 1}{img_ext}'
+                    shutil.copy2(img_src, os.path.join(cpce_img_dir, img_dest_name))
+                    img_rel = os.path.join('assessments', 'cpce_images', assessment_id_str, f't{t.transect_number}', img_dest_name)
+                obj = TransectCPCEFile.objects.create(
+                    transect=t,
+                    file=os.path.join('assessments', 'cpce_cpc', assessment_id_str, f't{t.transect_number}', cpce_dest_name),
+                    name=cpce_name,
+                    order=idx + 1,
+                )
+                if img_rel:
+                    obj.image = img_rel
+                    obj.save(update_fields=['image'])
+        elif cpce_image_paths:
+            # Images only: match them to the existing `.cpc` files by filename.
+            image_map = {}
+            for img_src, img_name in zip(cpce_image_paths, cpce_image_filenames):
+                image_map.setdefault(_cpc_match_key(img_name), (img_src, img_name))
+            os.makedirs(cpce_img_dir, exist_ok=True)
+            for cpce in t.cpce_files.all():
+                keys = {
+                    _cpc_match_key(cpce.name),
+                    _cpc_match_key(os.path.basename(cpce.file.name)),
+                }
+                try:
+                    keys.add(_cpc_match_key(_cpc_referenced_image_name(cpce.file.path)))
+                except (OSError, ValueError):
+                    pass
+                img_src = next((image_map[k][0] for k in keys if k in image_map), None)
+                if not img_src or not os.path.exists(img_src):
+                    continue
+                if cpce.image:
+                    old_p = cpce.image.path
+                    if old_p and os.path.exists(old_p):
+                        try:
+                            os.remove(old_p)
+                        except OSError:
+                            pass
+                img_ext = os.path.splitext(img_src)[1].lower()
+                img_dest_name = f'cpce_{cpce.order or cpce.id}{img_ext}'
+                shutil.copy2(img_src, os.path.join(cpce_img_dir, img_dest_name))
+                cpce.image = os.path.join('assessments', 'cpce_images', assessment_id_str, f't{t.transect_number}', img_dest_name)
+                cpce.save(update_fields=['image'])
+
+        # Refresh the stored RESULTS SUMMARY CHART after Excel/sheet edits.
+        if t.excel:
+            try:
+                parsed_t = parse_cpce_workbook(t.excel.path, t.transect_number, sheet_name=t.sheet_name)
+                if parsed_t:
+                    t.summary = {
+                        'major': parsed_t['major'],
+                        'total_points': parsed_t['total_points'],
+                    }
+                    t.save(update_fields=['summary'])
+            except Exception:
+                pass
 
     # Clear stale species; they are re-parsed at approval time
     TransectSpecies.objects.filter(transect__assessment=assessment).delete()
 
     if stash.get('is_custom_methodology'):
         CustomMethodology.objects.get_or_create(name=stash['methodology'])
+    if stash.get('methodology_author'):
+        MethodologyAuthor.objects.get_or_create(name=stash['methodology_author'])
 
     curators = User.objects.filter(profile__role__in=['curator', 'admin'])
     for curator in curators:
@@ -3496,6 +4280,98 @@ def _finalize_edit_save(request, assessment, stash):
     from .audit import log_security_event
     log_security_event('assessment_edited', request=request, details={'assessment_id': assessment.id})
     notify_assessment_refresh('submit')
+
+
+def _find_staged_cpce_image(block, cpc_path, cpc_name):
+    """Match an original image (staged in `cpce_image_paths`) to a `.cpc`."""
+    img_paths = block.get('cpce_image_paths') or []
+    img_names = block.get('cpce_image_filenames') or []
+    image_map = {}
+    for img_src, img_name in zip(img_paths, img_names):
+        image_map.setdefault(_cpc_match_key(img_name), img_src)
+    keys = {_cpc_match_key(cpc_name)}
+    try:
+        keys.add(_cpc_match_key(_cpc_referenced_image_name(cpc_path)))
+    except (OSError, ValueError):
+        pass
+    for k in keys:
+        if k in image_map:
+            return image_map[k]
+    return None
+
+
+def _get_edit_stash_block(request, assessment_id, block_key):
+    stash = request.session.get('edit_stash') or {}
+    try:
+        ok = int(stash.get('assessment_id', 0)) == int(assessment_id)
+    except (ValueError, TypeError):
+        ok = False
+    if not ok:
+        raise Http404('Edit preview expired')
+    if not Assessment.objects.filter(id=assessment_id, uploaded_by=request.user).exists():
+        raise Http404()
+    for b in (stash.get('blocks') or []):
+        if b.get('key') == block_key:
+            return b
+    raise Http404('Transect block not found')
+
+
+@login_required
+def edit_cpce_cpc_preview(request, assessment_id, block_key, file_idx):
+    """CPCe viewer for a `.cpc` staged in an edit (not yet saved)."""
+    block = _get_edit_stash_block(request, assessment_id, block_key)
+    cpce_paths = block.get('cpce_cpc_paths') or []
+    cpce_names = block.get('cpce_cpc_filenames') or []
+    if file_idx < 0 or file_idx >= len(cpce_paths):
+        raise Http404('CPCe file not found')
+    cpc_path = cpce_paths[file_idx]
+    name = cpce_names[file_idx] if file_idx < len(cpce_names) else os.path.basename(cpc_path)
+    try:
+        with open(cpc_path, 'rb') as fh:
+            text = fh.read().decode('utf-8', errors='replace')
+    except (OSError, ValueError):
+        raise Http404('CPCe file not found')
+    data = _parse_cpc_text(text)
+    image_url = ''
+    if _find_staged_cpce_image(block, cpc_path, name):
+        image_url = reverse('edit_cpce_cpc_image', args=[assessment_id, block_key, file_idx])
+    return render(request, 'cpce_cpc_viewer.html', {
+        'name': name,
+        'image_url': image_url,
+        'raw_url': reverse('edit_cpce_cpc_raw', args=[assessment_id, block_key, file_idx]),
+        'data': data,
+    })
+
+
+@login_required
+def edit_cpce_cpc_raw(request, assessment_id, block_key, file_idx):
+    block = _get_edit_stash_block(request, assessment_id, block_key)
+    cpce_paths = block.get('cpce_cpc_paths') or []
+    if file_idx < 0 or file_idx >= len(cpce_paths):
+        raise Http404('CPCe file not found')
+    try:
+        with open(cpce_paths[file_idx], 'rb') as fh:
+            data = fh.read()
+    except (OSError, ValueError):
+        raise Http404('CPCe file not found')
+    return HttpResponse(data, content_type='text/plain; charset=utf-8')
+
+
+@login_required
+def edit_cpce_cpc_image(request, assessment_id, block_key, file_idx):
+    block = _get_edit_stash_block(request, assessment_id, block_key)
+    cpce_paths = block.get('cpce_cpc_paths') or []
+    cpce_names = block.get('cpce_cpc_filenames') or []
+    if file_idx < 0 or file_idx >= len(cpce_paths):
+        raise Http404('CPCe file not found')
+    cpc_path = cpce_paths[file_idx]
+    name = cpce_names[file_idx] if file_idx < len(cpce_names) else os.path.basename(cpc_path)
+    img = _find_staged_cpce_image(block, cpc_path, name)
+    if not img or not os.path.exists(img):
+        raise Http404('Image not found')
+    ext = os.path.splitext(img)[1].lower()
+    content_type = {'.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png'}.get(ext, 'image/jpeg')
+    return FileResponse(open(img, 'rb'), content_type=content_type)
 
 
 @login_required
@@ -3541,6 +4417,7 @@ def edit_confirm(request, assessment_id):
         'methodology': stash['methodology'],
         'methodology_choices': Assessment.METHODOLOGY_CHOICES,
         'methodology_display': dict(Assessment.METHODOLOGY_CHOICES).get(stash['methodology'], stash['methodology']),
+        'methodology_author': stash.get('methodology_author'),
         'assessment_date': preview_date,
         'base_template': _cp.role_base_template(request)['base_template'],
         'role_label': _cp.role_base_template(request)['role_label'],
@@ -3559,34 +4436,31 @@ def errors_is_thesis_valid(thesis_pdf):
         return True
 
 
-def _excel_content_errors(f):
+def _excel_content_errors(f, sheet_name=None):
     """Parse an uploaded CPCe Excel file and return human-readable content errors.
 
-    Mirrors the upload flow so edited/uploaded JD Excel files get the same
-    format warnings (Sub Category, Major Category, Cover) before saving."""
+    Mirrors the upload flow so edited/uploaded CPCe Excel files get the same
+    format warnings before saving."""
     ext = os.path.splitext(f.name)[1]
     fd, tmp_path = tempfile.mkstemp(suffix=ext)
     try:
         with os.fdopen(fd, 'wb') as tmp:
             for chunk in f.chunks():
                 tmp.write(chunk)
-        # File is fully closed here so openpyxl/pandas can reopen it safely on
+        # File is fully closed here so openpyxl can reopen it safely on
         # Windows (reopening an open NamedTemporaryFile raises Errno 13).
         try:
-            species, parse_errors = parse_cpc_excel(tmp_path)
+            parsed = parse_cpce_workbook(tmp_path, sheet_name=sheet_name or None)
         except Exception as e:
-            parse_errors = [str(e)]
-            species = []
+            return [str(e)]
     finally:
         try:
             os.remove(tmp_path)
         except OSError:
             pass
-    if species:
+    if parsed and parsed.get('species'):
         return []
-    if parse_errors:
-        return parse_errors
-    return ['No valid sub category data (Sub Category, Major Category, Cover)']
+    return ['No valid CPCe data found (missing RESULTS SUMMARY CHART or species list).']
 
 
 # ==================== ADMIN ASSESSMENT REVIEW VIEWS ====================
@@ -3801,32 +4675,81 @@ def admin_assessment_detail(request, assessment_id):
     has_species_records = TransectSpecies.objects.filter(transect__assessment=assessment).exists()
     if not has_species_records:
         for transect in transects:
-            if transect.shallow_excel and os.path.exists(transect.shallow_excel.path):
-                sp, _ = parse_cpc_excel(transect.shallow_excel.path)
-                for s in sp:
-                    s['depth'] = 'Shallow'
+            if transect.excel and os.path.exists(transect.excel.path):
+                parsed = parse_cpce_workbook(transect.excel.path, transect.transect_number,
+                                              sheet_name=transect.sheet_name)
+                for s in coral_species(parsed or {}):
+                    s['depth'] = 'N/A' if transect.depth == 'na' else transect.get_depth_display()
+                    s['depth_key'] = transect.depth
                     s['transect_id'] = transect.id
                     s['transect_number'] = transect.transect_number
-                    s['display_sub_category'] = Species._sentence_case(s['sub_category'])
-                    s['display_major_category'] = Species._sentence_case(s['major_category'])
-                    parsed_species.append(s)
-            if transect.deep_excel and os.path.exists(transect.deep_excel.path):
-                sp, _ = parse_cpc_excel(transect.deep_excel.path)
-                for s in sp:
-                    s['depth'] = 'Deep'
-                    s['transect_id'] = transect.id
-                    s['transect_number'] = transect.transect_number
-                    s['display_sub_category'] = Species._sentence_case(s['sub_category'])
-                    s['display_major_category'] = Species._sentence_case(s['major_category'])
+                    s['display_sub_category'] = Species._sentence_case(s['name'])
+                    s['display_major_category'] = Species._sentence_case(
+                        CODE_FAMILY.get(s['code'], 'OTHER CORALS WITH NO SPECIFIC GENUS'))
+                    s['cover'] = s['percent']
                     parsed_species.append(s)
 
+    _ensure_transect_summaries(transects)
     return render(request, 'admin/assessments/detail.html', {
         'assessment': assessment,
         'transects': transects,
         'parsed_species': parsed_species,
         'has_species_records': has_species_records,
+        'overall_summary': _overall_cpce_summary(transects),
+        'methodology_authors': methodology_author_options(assessment.methodology_author),
         **_assessment_boundary_context(assessment),
     })
+
+
+def _attach_cpce_review(transects, all_species):
+    """Attach per-transect CPCe review data used on the approval screens.
+
+    Parses each stored ``.cpc`` so curators can see point/annotation totals,
+    whether the original image was uploaded, and whether the file count and
+    point total agree with the Excel summary.
+    """
+    species_by_transect = {}
+    for sp in all_species:
+        species_by_transect.setdefault(sp.get('transect'), []).append(sp)
+
+    for t in transects:
+        files = list(t.cpce_files.all())
+        total_points = 0
+        total_annotations = 0
+        with_image = 0
+        for f in files:
+            points, annotations = 0, 0
+            try:
+                with open(f.file.path, 'rb') as fh:
+                    data = _parse_cpc_text(fh.read().decode('utf-8', errors='replace'))
+                points = int(data.get('point_count') or 0)
+                annotations = len(data.get('annotations') or [])
+            except (OSError, ValueError, TypeError):
+                pass
+            f.viewer_points = points
+            f.viewer_annotations = annotations
+            total_points += points
+            total_annotations += annotations
+            if f.image:
+                with_image += 1
+
+        excel_total = (t.summary or {}).get('total_points')
+        try:
+            excel_total = int(excel_total) if excel_total is not None else None
+        except (TypeError, ValueError):
+            excel_total = None
+
+        t.review_files = files
+        t.review_species = species_by_transect.get(t.transect_number, [])
+        t.cpc_file_count = len(files)
+        t.cpc_files_exact = len(files) == 50
+        t.cpc_points_total = total_points
+        t.cpc_annotations_total = total_annotations
+        t.cpc_images_total = with_image
+        t.cpc_excel_total = excel_total
+        t.cpc_points_match = (
+            excel_total is not None and total_points == excel_total
+        )
 
 
 @login_required
@@ -3851,23 +4774,28 @@ def admin_confirm_approval(request, assessment_id):
     # Parse Excel files to get species data
     all_species = []
     for transect in transects:
-        if transect.shallow_excel and os.path.exists(transect.shallow_excel.path):
-            species_list, _ = parse_cpc_excel(transect.shallow_excel.path)
-            for sp in species_list:
+        if transect.excel and os.path.exists(transect.excel.path):
+            parsed = parse_cpce_workbook(transect.excel.path, transect.transect_number,
+                                              sheet_name=transect.sheet_name)
+            if parsed and not transect.summary:
+                # Older submissions may not have the summary persisted yet.
+                transect.summary = {
+                    'major': parsed.get('major') or [],
+                    'total_points': parsed.get('total_points'),
+                }
+            for sp in coral_species(parsed or {}):
+                family = CODE_FAMILY.get(sp['code'], 'OTHER CORALS WITH NO SPECIFIC GENUS')
                 sp['transect'] = transect.transect_number
-                sp['depth'] = 'Shallow'
-                sp['display_sub_category'] = Species._sentence_case(sp['sub_category'])
-                sp['display_major_category'] = Species._sentence_case(sp['major_category'])
-                all_species.append(sp)
-        if transect.deep_excel and os.path.exists(transect.deep_excel.path):
-            species_list, _ = parse_cpc_excel(transect.deep_excel.path)
-            for sp in species_list:
-                sp['transect'] = transect.transect_number
-                sp['depth'] = 'Deep'
-                sp['display_sub_category'] = Species._sentence_case(sp['sub_category'])
-                sp['display_major_category'] = Species._sentence_case(sp['major_category'])
+                sp['depth'] = transect.get_depth_display()
+                sp['sub_category'] = sp['name']
+                sp['major_category'] = family
+                sp['cover'] = round(float(sp['percent']), 2)
+                sp['display_sub_category'] = Species._sentence_case(sp['name'])
+                sp['display_major_category'] = Species._sentence_case(family)
                 all_species.append(sp)
 
+    _attach_cpce_review(transects, all_species)
+    grade_context = _review_grade_context(transects, all_species)
     duplicate_warnings, within_warnings, unique_new = get_review_warnings(all_species, assessment)
 
     has_warnings = bool(duplicate_warnings or within_warnings or unique_new)
@@ -3880,6 +4808,9 @@ def admin_confirm_approval(request, assessment_id):
         'within_warnings': within_warnings,
         'new_species': unique_new,
         'has_warnings': has_warnings,
+        'overall_summary': _overall_cpce_summary(transects),
+        'methodology_authors': methodology_author_options(assessment.methodology_author),
+        **grade_context,
         **_assessment_boundary_context(assessment),
     })
 
@@ -3897,6 +4828,23 @@ def admin_assessment_action(request, assessment_id):
             return redirect('admin_assessments')
 
         action = request.POST.get('action')
+
+        if action == 'update_author':
+            author = (request.POST.get('methodology_author') or '').strip()
+            assessment.methodology_author = author or None
+            assessment.save(update_fields=['methodology_author'])
+            if author:
+                MethodologyAuthor.objects.get_or_create(name=author)
+            messages.success(request, 'Methodology author saved.')
+            log_security_event('assessment_author_updated', request=request,
+                               details={'assessment_id': assessment.id,
+                                        'methodology_author': author})
+            next_url = (request.POST.get('next') or '').strip()
+            if next_url.startswith('/') and not next_url.startswith('//'):
+                return redirect(next_url)
+            if assessment.status == 'submitted':
+                return redirect('admin_confirm_approval', assessment_id=assessment.id)
+            return redirect('admin_assessment_detail', assessment_id=assessment.id)
         built_in = {val for val, label in Assessment.METHODOLOGY_CHOICES}
 
         if action in ('approve', 'reject') and assessment.status != 'submitted':
@@ -4007,14 +4955,10 @@ def admin_barangay_transect_coords(request, barangay_id):
         used_in_assessment=Exists(
             Transect.objects.filter(
                 assessment__barangay=OuterRef('barangay'),
-                shallow_start_lat=OuterRef('shallow_start_lat'),
-                shallow_start_lng=OuterRef('shallow_start_lng'),
-                shallow_end_lat=OuterRef('shallow_end_lat'),
-                shallow_end_lng=OuterRef('shallow_end_lng'),
-                deep_start_lat=OuterRef('deep_start_lat'),
-                deep_start_lng=OuterRef('deep_start_lng'),
-                deep_end_lat=OuterRef('deep_end_lat'),
-                deep_end_lng=OuterRef('deep_end_lng'),
+                start_lat=OuterRef('start_lat'),
+                start_lng=OuterRef('start_lng'),
+                end_lat=OuterRef('end_lat'),
+                end_lng=OuterRef('end_lng'),
             )
         )
     ).order_by('pk')
@@ -4034,15 +4978,14 @@ def admin_barangay_transect_coords(request, barangay_id):
                     return None
 
             fields = {
-                'shallow_start_lat': request.POST.get('shallow_start_lat', ''),
-                'shallow_start_lng': request.POST.get('shallow_start_lng', ''),
-                'shallow_end_lat': request.POST.get('shallow_end_lat', ''),
-                'shallow_end_lng': request.POST.get('shallow_end_lng', ''),
-                'deep_start_lat': request.POST.get('deep_start_lat', ''),
-                'deep_start_lng': request.POST.get('deep_start_lng', ''),
-                'deep_end_lat': request.POST.get('deep_end_lat', ''),
-                'deep_end_lng': request.POST.get('deep_end_lng', ''),
+                'start_lat': request.POST.get('start_lat', ''),
+                'start_lng': request.POST.get('start_lng', ''),
+                'end_lat': request.POST.get('end_lat', ''),
+                'end_lng': request.POST.get('end_lng', ''),
             }
+            depth = (request.POST.get('depth') or 'shallow').strip()
+            if depth not in ('shallow', 'deep', 'na'):
+                depth = 'shallow'
             coord_errors = []
             for fname, val in fields.items():
                 label = fname.replace('_', ' ').title()
@@ -4064,14 +5007,11 @@ def admin_barangay_transect_coords(request, barangay_id):
 
             BarangayTransect.objects.create(
                 barangay=barangay,
-                shallow_start_lat=to_decimal(fields['shallow_start_lat']),
-                shallow_start_lng=to_decimal(fields['shallow_start_lng']),
-                shallow_end_lat=to_decimal(fields['shallow_end_lat']),
-                shallow_end_lng=to_decimal(fields['shallow_end_lng']),
-                deep_start_lat=to_decimal(fields['deep_start_lat']),
-                deep_start_lng=to_decimal(fields['deep_start_lng']),
-                deep_end_lat=to_decimal(fields['deep_end_lat']),
-                deep_end_lng=to_decimal(fields['deep_end_lng']),
+                depth=depth,
+                start_lat=to_decimal(fields['start_lat']),
+                start_lng=to_decimal(fields['start_lng']),
+                end_lat=to_decimal(fields['end_lat']),
+                end_lng=to_decimal(fields['end_lng']),
                 source='manual',
             )
             messages.success(request, f'Reference coordinates added for {barangay.name}.')
@@ -4082,15 +5022,14 @@ def admin_barangay_transect_coords(request, barangay_id):
             btc = get_object_or_404(BarangayTransect, id=btc_id, barangay=barangay)
 
             fields = {
-                'shallow_start_lat': request.POST.get('shallow_start_lat', ''),
-                'shallow_start_lng': request.POST.get('shallow_start_lng', ''),
-                'shallow_end_lat': request.POST.get('shallow_end_lat', ''),
-                'shallow_end_lng': request.POST.get('shallow_end_lng', ''),
-                'deep_start_lat': request.POST.get('deep_start_lat', ''),
-                'deep_start_lng': request.POST.get('deep_start_lng', ''),
-                'deep_end_lat': request.POST.get('deep_end_lat', ''),
-                'deep_end_lng': request.POST.get('deep_end_lng', ''),
+                'start_lat': request.POST.get('start_lat', ''),
+                'start_lng': request.POST.get('start_lng', ''),
+                'end_lat': request.POST.get('end_lat', ''),
+                'end_lng': request.POST.get('end_lng', ''),
             }
+            depth = (request.POST.get('depth') or btc.depth or 'shallow').strip()
+            if depth not in ('shallow', 'deep', 'na'):
+                depth = 'shallow'
             coord_errors = []
             for fname, val in fields.items():
                 label = fname.replace('_', ' ').title()
@@ -4120,14 +5059,11 @@ def admin_barangay_transect_coords(request, barangay_id):
                 except InvalidOperation:
                     return None
 
-            btc.shallow_start_lat = to_decimal(fields['shallow_start_lat'])
-            btc.shallow_start_lng = to_decimal(fields['shallow_start_lng'])
-            btc.shallow_end_lat = to_decimal(fields['shallow_end_lat'])
-            btc.shallow_end_lng = to_decimal(fields['shallow_end_lng'])
-            btc.deep_start_lat = to_decimal(fields['deep_start_lat'])
-            btc.deep_start_lng = to_decimal(fields['deep_start_lng'])
-            btc.deep_end_lat = to_decimal(fields['deep_end_lat'])
-            btc.deep_end_lng = to_decimal(fields['deep_end_lng'])
+            btc.depth = depth
+            btc.start_lat = to_decimal(fields['start_lat'])
+            btc.start_lng = to_decimal(fields['start_lng'])
+            btc.end_lat = to_decimal(fields['end_lat'])
+            btc.end_lng = to_decimal(fields['end_lng'])
             btc.save()
             messages.success(request, f'Reference coordinates updated for {barangay.name}.')
             return redirect('admin_barangay_transect_coords', barangay_id=barangay.id)
@@ -4139,7 +5075,7 @@ def admin_barangay_transect_coords(request, barangay_id):
                 messages.error(request, 'This reference is linked to an assessment and cannot be deleted.')
             else:
                 btc.delete()
-                messages.success(request, f'Transect {btc.transect_number} deleted from {barangay.name}.')
+                messages.success(request, f'Reference coordinates deleted from {barangay.name}.')
             return redirect('admin_barangay_transect_coords', barangay_id=barangay.id)
 
     return render(request, 'admin/transect_coords/barangay.html', {
@@ -4309,14 +5245,13 @@ def _delete_assessments_with_files(assessments):
                 except OSError:
                     pass
         for transect in assessment.transects.all():
-            for field_name in ('shallow_excel', 'deep_excel'):
-                field_file = getattr(transect, field_name)
-                path = field_file.path if field_file and hasattr(field_file, 'path') else None
-                if path and os.path.exists(path):
-                    try:
-                        os.remove(path)
-                    except OSError:
-                        pass
+            field_file = transect.excel
+            path = field_file.path if field_file and hasattr(field_file, 'path') else None
+            if path and os.path.exists(path):
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
         assessment.delete()
         count += 1
     return count
@@ -4596,14 +5531,10 @@ def admin_manage_barangays(request, municipality_id):
         used_in_assessment=Exists(
             Transect.objects.filter(
                 assessment__barangay=OuterRef('barangay'),
-                shallow_start_lat=OuterRef('shallow_start_lat'),
-                shallow_start_lng=OuterRef('shallow_start_lng'),
-                shallow_end_lat=OuterRef('shallow_end_lat'),
-                shallow_end_lng=OuterRef('shallow_end_lng'),
-                deep_start_lat=OuterRef('deep_start_lat'),
-                deep_start_lng=OuterRef('deep_start_lng'),
-                deep_end_lat=OuterRef('deep_end_lat'),
-                deep_end_lng=OuterRef('deep_end_lng'),
+                start_lat=OuterRef('start_lat'),
+                start_lng=OuterRef('start_lng'),
+                end_lat=OuterRef('end_lat'),
+                end_lng=OuterRef('end_lng'),
             )
         )
     ).order_by('pk'))
@@ -4625,14 +5556,11 @@ def admin_manage_barangays(request, municipality_id):
         bid = str(btc.barangay_id)
         transect_data_json.setdefault(bid, []).append({
             'id': btc.id,
-            'sLat': float(btc.shallow_start_lat) if btc.shallow_start_lat else None,
-            'sLng': float(btc.shallow_start_lng) if btc.shallow_start_lng else None,
-            'eLat': float(btc.shallow_end_lat) if btc.shallow_end_lat else None,
-            'eLng': float(btc.shallow_end_lng) if btc.shallow_end_lng else None,
-            'dSLat': float(btc.deep_start_lat) if btc.deep_start_lat else None,
-            'dSLng': float(btc.deep_start_lng) if btc.deep_start_lng else None,
-            'dELat': float(btc.deep_end_lat) if btc.deep_end_lat else None,
-            'dELng': float(btc.deep_end_lng) if btc.deep_end_lng else None,
+            'depth': btc.depth,
+            'sLat': float(btc.start_lat) if btc.start_lat else None,
+            'sLng': float(btc.start_lng) if btc.start_lng else None,
+            'eLat': float(btc.end_lat) if btc.end_lat else None,
+            'eLng': float(btc.end_lng) if btc.end_lng else None,
         })
 
     # Handle transect coordinate POST actions
@@ -4654,15 +5582,14 @@ def admin_manage_barangays(request, municipality_id):
                     return None
 
             fields = {
-                'shallow_start_lat': request.POST.get('shallow_start_lat', ''),
-                'shallow_start_lng': request.POST.get('shallow_start_lng', ''),
-                'shallow_end_lat': request.POST.get('shallow_end_lat', ''),
-                'shallow_end_lng': request.POST.get('shallow_end_lng', ''),
-                'deep_start_lat': request.POST.get('deep_start_lat', ''),
-                'deep_start_lng': request.POST.get('deep_start_lng', ''),
-                'deep_end_lat': request.POST.get('deep_end_lat', ''),
-                'deep_end_lng': request.POST.get('deep_end_lng', ''),
+                'start_lat': request.POST.get('start_lat', ''),
+                'start_lng': request.POST.get('start_lng', ''),
+                'end_lat': request.POST.get('end_lat', ''),
+                'end_lng': request.POST.get('end_lng', ''),
             }
+            depth = (request.POST.get('depth') or 'shallow').strip()
+            if depth not in ('shallow', 'deep', 'na'):
+                depth = 'shallow'
             coord_errors = []
             for fname, val in fields.items():
                 label = fname.replace('_', ' ').title()
@@ -4684,14 +5611,11 @@ def admin_manage_barangays(request, municipality_id):
 
             BarangayTransect.objects.create(
                 barangay=barangay,
-                shallow_start_lat=to_decimal(fields['shallow_start_lat']),
-                shallow_start_lng=to_decimal(fields['shallow_start_lng']),
-                shallow_end_lat=to_decimal(fields['shallow_end_lat']),
-                shallow_end_lng=to_decimal(fields['shallow_end_lng']),
-                deep_start_lat=to_decimal(fields['deep_start_lat']),
-                deep_start_lng=to_decimal(fields['deep_start_lng']),
-                deep_end_lat=to_decimal(fields['deep_end_lat']),
-                deep_end_lng=to_decimal(fields['deep_end_lng']),
+                depth=depth,
+                start_lat=to_decimal(fields['start_lat']),
+                start_lng=to_decimal(fields['start_lng']),
+                end_lat=to_decimal(fields['end_lat']),
+                end_lng=to_decimal(fields['end_lng']),
                 source='manual',
             )
             messages.success(request, f'Reference coordinates added for {barangay.name}.')
@@ -4715,15 +5639,14 @@ def admin_manage_barangays(request, municipality_id):
                     return None
 
             fields = {
-                'shallow_start_lat': request.POST.get('shallow_start_lat', ''),
-                'shallow_start_lng': request.POST.get('shallow_start_lng', ''),
-                'shallow_end_lat': request.POST.get('shallow_end_lat', ''),
-                'shallow_end_lng': request.POST.get('shallow_end_lng', ''),
-                'deep_start_lat': request.POST.get('deep_start_lat', ''),
-                'deep_start_lng': request.POST.get('deep_start_lng', ''),
-                'deep_end_lat': request.POST.get('deep_end_lat', ''),
-                'deep_end_lng': request.POST.get('deep_end_lng', ''),
+                'start_lat': request.POST.get('start_lat', ''),
+                'start_lng': request.POST.get('start_lng', ''),
+                'end_lat': request.POST.get('end_lat', ''),
+                'end_lng': request.POST.get('end_lng', ''),
             }
+            depth = (request.POST.get('depth') or btc.depth or 'shallow').strip()
+            if depth not in ('shallow', 'deep', 'na'):
+                depth = 'shallow'
             coord_errors = []
             for fname, val in fields.items():
                 label = fname.replace('_', ' ').title()
@@ -4743,14 +5666,11 @@ def admin_manage_barangays(request, municipality_id):
                 messages.error(request, 'Invalid coordinates. ' + ' '.join(coord_errors))
                 return redirect('admin_manage_barangays', municipality_id=municipality_id)
 
-            btc.shallow_start_lat = to_decimal(fields['shallow_start_lat'])
-            btc.shallow_start_lng = to_decimal(fields['shallow_start_lng'])
-            btc.shallow_end_lat = to_decimal(fields['shallow_end_lat'])
-            btc.shallow_end_lng = to_decimal(fields['shallow_end_lng'])
-            btc.deep_start_lat = to_decimal(fields['deep_start_lat'])
-            btc.deep_start_lng = to_decimal(fields['deep_start_lng'])
-            btc.deep_end_lat = to_decimal(fields['deep_end_lat'])
-            btc.deep_end_lng = to_decimal(fields['deep_end_lng'])
+            btc.depth = depth
+            btc.start_lat = to_decimal(fields['start_lat'])
+            btc.start_lng = to_decimal(fields['start_lng'])
+            btc.end_lat = to_decimal(fields['end_lat'])
+            btc.end_lng = to_decimal(fields['end_lng'])
             btc.save()
             messages.success(request, f'Reference coordinates updated for {btc.barangay.name}.')
             return redirect('admin_manage_barangays', municipality_id=municipality_id)
@@ -4802,14 +5722,11 @@ def admin_location_map(request, loc_type, loc_id):
 
     def tref(t):
         return {
-            'sLat': float(t.shallow_start_lat) if t.shallow_start_lat else None,
-            'sLng': float(t.shallow_start_lng) if t.shallow_start_lng else None,
-            'eLat': float(t.shallow_end_lat) if t.shallow_end_lat else None,
-            'eLng': float(t.shallow_end_lng) if t.shallow_end_lng else None,
-            'dSLat': float(t.deep_start_lat) if t.deep_start_lat else None,
-            'dSLng': float(t.deep_start_lng) if t.deep_start_lng else None,
-            'dELat': float(t.deep_end_lat) if t.deep_end_lat else None,
-            'dELng': float(t.deep_end_lng) if t.deep_end_lng else None,
+            'depth': t.depth,
+            'sLat': float(t.start_lat) if t.start_lat else None,
+            'sLng': float(t.start_lng) if t.start_lng else None,
+            'eLat': float(t.end_lat) if t.end_lat else None,
+            'eLng': float(t.end_lng) if t.end_lng else None,
         }
 
 
@@ -5517,30 +6434,28 @@ def curator_assessment_detail(request, assessment_id):
     has_species_records = TransectSpecies.objects.filter(transect__assessment=assessment).exists()
     if not has_species_records:
         for transect in transects:
-            if transect.shallow_excel and os.path.exists(transect.shallow_excel.path):
-                sp, _ = parse_cpc_excel(transect.shallow_excel.path)
-                for s in sp:
-                    s['depth'] = 'Shallow'
+            if transect.excel and os.path.exists(transect.excel.path):
+                parsed = parse_cpce_workbook(transect.excel.path, transect.transect_number,
+                                              sheet_name=transect.sheet_name)
+                for s in coral_species(parsed or {}):
+                    s['depth'] = 'N/A' if transect.depth == 'na' else transect.get_depth_display()
+                    s['depth_key'] = transect.depth
                     s['transect_id'] = transect.id
                     s['transect_number'] = transect.transect_number
-                    s['display_sub_category'] = Species._sentence_case(s['sub_category'])
-                    s['display_major_category'] = Species._sentence_case(s['major_category'])
-                    parsed_species.append(s)
-            if transect.deep_excel and os.path.exists(transect.deep_excel.path):
-                sp, _ = parse_cpc_excel(transect.deep_excel.path)
-                for s in sp:
-                    s['depth'] = 'Deep'
-                    s['transect_id'] = transect.id
-                    s['transect_number'] = transect.transect_number
-                    s['display_sub_category'] = Species._sentence_case(s['sub_category'])
-                    s['display_major_category'] = Species._sentence_case(s['major_category'])
+                    s['display_sub_category'] = Species._sentence_case(s['name'])
+                    s['display_major_category'] = Species._sentence_case(
+                        CODE_FAMILY.get(s['code'], 'OTHER CORALS WITH NO SPECIFIC GENUS'))
+                    s['cover'] = s['percent']
                     parsed_species.append(s)
 
+    _ensure_transect_summaries(transects)
     return render(request, 'curator/assessment_detail.html', {
         'assessment': assessment,
         'transects': transects,
         'parsed_species': parsed_species,
         'has_species_records': has_species_records,
+        'overall_summary': _overall_cpce_summary(transects),
+        'methodology_authors': methodology_author_options(assessment.methodology_author),
         **_assessment_boundary_context(assessment),
     })
 
@@ -5566,23 +6481,28 @@ def curator_confirm_approval(request, assessment_id):
 
     all_species = []
     for transect in transects:
-        if transect.shallow_excel and os.path.exists(transect.shallow_excel.path):
-            species_list, _ = parse_cpc_excel(transect.shallow_excel.path)
-            for sp in species_list:
+        if transect.excel and os.path.exists(transect.excel.path):
+            parsed = parse_cpce_workbook(transect.excel.path, transect.transect_number,
+                                              sheet_name=transect.sheet_name)
+            if parsed and not transect.summary:
+                # Older submissions may not have the summary persisted yet.
+                transect.summary = {
+                    'major': parsed.get('major') or [],
+                    'total_points': parsed.get('total_points'),
+                }
+            for sp in coral_species(parsed or {}):
+                family = CODE_FAMILY.get(sp['code'], 'OTHER CORALS WITH NO SPECIFIC GENUS')
                 sp['transect'] = transect.transect_number
-                sp['depth'] = 'Shallow'
-                sp['display_sub_category'] = Species._sentence_case(sp['sub_category'])
-                sp['display_major_category'] = Species._sentence_case(sp['major_category'])
-                all_species.append(sp)
-        if transect.deep_excel and os.path.exists(transect.deep_excel.path):
-            species_list, _ = parse_cpc_excel(transect.deep_excel.path)
-            for sp in species_list:
-                sp['transect'] = transect.transect_number
-                sp['depth'] = 'Deep'
-                sp['display_sub_category'] = Species._sentence_case(sp['sub_category'])
-                sp['display_major_category'] = Species._sentence_case(sp['major_category'])
+                sp['depth'] = transect.get_depth_display()
+                sp['sub_category'] = sp['name']
+                sp['major_category'] = family
+                sp['cover'] = round(float(sp['percent']), 2)
+                sp['display_sub_category'] = Species._sentence_case(sp['name'])
+                sp['display_major_category'] = Species._sentence_case(family)
                 all_species.append(sp)
 
+    _attach_cpce_review(transects, all_species)
+    grade_context = _review_grade_context(transects, all_species)
     duplicate_warnings, within_warnings, unique_new = get_review_warnings(all_species, assessment)
 
     has_warnings = bool(duplicate_warnings or within_warnings or unique_new)
@@ -5595,6 +6515,9 @@ def curator_confirm_approval(request, assessment_id):
         'within_warnings': within_warnings,
         'new_species': unique_new,
         'has_warnings': has_warnings,
+        'overall_summary': _overall_cpce_summary(transects),
+        'methodology_authors': methodology_author_options(assessment.methodology_author),
+        **grade_context,
         **_assessment_boundary_context(assessment),
     })
 
@@ -5612,6 +6535,23 @@ def curator_assessment_action(request, assessment_id):
             return redirect('curator_assessments')
 
         action = request.POST.get('action')
+
+        if action == 'update_author':
+            author = (request.POST.get('methodology_author') or '').strip()
+            assessment.methodology_author = author or None
+            assessment.save(update_fields=['methodology_author'])
+            if author:
+                MethodologyAuthor.objects.get_or_create(name=author)
+            messages.success(request, 'Methodology author saved.')
+            log_security_event('assessment_author_updated', request=request,
+                               details={'assessment_id': assessment.id,
+                                        'methodology_author': author})
+            next_url = (request.POST.get('next') or '').strip()
+            if next_url.startswith('/') and not next_url.startswith('//'):
+                return redirect(next_url)
+            if assessment.status == 'submitted':
+                return redirect('curator_confirm_approval', assessment_id=assessment.id)
+            return redirect('curator_assessment_detail', assessment_id=assessment.id)
         built_in = {val for val, label in Assessment.METHODOLOGY_CHOICES}
 
         if action in ('approve', 'reject') and assessment.status != 'submitted':
@@ -5958,9 +6898,9 @@ def public_dashboard_data(request):
         if not species_list:
             return {'label': None, 'avg': None}
         avg = sum(float(s.cover) for s in species_list)
-        if avg >= 50: lbl = 'excellent'
-        elif avg >= 25: lbl = 'good'
-        elif avg >= 10: lbl = 'fair'
+        if avg >= 44: lbl = 'excellent'
+        elif avg >= 33: lbl = 'good'
+        elif avg >= 22: lbl = 'fair'
         else: lbl = 'poor'
         return {'label': lbl, 'avg': round(avg, 1)}
 
@@ -5996,28 +6936,38 @@ def public_dashboard_data(request):
             sp = t.species_data.all()
             for ts in sp:
                 species_set.add(ts.species.id)
-            shallow_sp = [ts for ts in sp if ts.depth == 'shallow']
-            deep_sp = [ts for ts in sp if ts.depth == 'deep']
             transects_list.append({
                 'n': t.transect_number,
+                'depth': t.depth,
                 's': {
-                    's': [float(t.shallow_start_lat), float(t.shallow_start_lng)] if t.shallow_start_lat and t.shallow_start_lng else None,
-                    'e': [float(t.shallow_end_lat), float(t.shallow_end_lng)] if t.shallow_end_lat and t.shallow_end_lng else None,
-                },
-                'd': {
-                    's': [float(t.deep_start_lat), float(t.deep_start_lng)] if t.deep_start_lat and t.deep_start_lng else None,
-                    'e': [float(t.deep_end_lat), float(t.deep_end_lng)] if t.deep_end_lat and t.deep_end_lng else None,
+                    's': [float(t.start_lat), float(t.start_lng)] if t.start_lat and t.start_lng else None,
+                    'e': [float(t.end_lat), float(t.end_lng)] if t.end_lat and t.end_lng else None,
                 },
                 'sc': len(sp),
-                'sh': _health_for_species(shallow_sp),
-                'dh': _health_for_species(deep_sp),
-                'sl': t.shallow_length,
-                'dl': t.deep_length,
-                'sd': float(t.shallow_depth) if t.shallow_depth is not None else None,
-                'dd': float(t.deep_depth) if t.deep_depth is not None else None,
+                'sh': _health_for_species(sp),
+                'sl': float(t.length) if t.length is not None else None,
+                'sd': float(t.depth_m) if t.depth_m is not None else None,
+                'sheet': t.sheet_name or '',
+                'summary': t.summary or None,
             })
 
         cover = float(a.overall_coral_cover) if a.overall_coral_cover is not None else None
+
+        # Licuanan et al. (2020) grades + overall CPCe chart for this assessment.
+        hcc = hcc_category(cover) if cover is not None else None
+        diversity = a.diversity
+        transect_models = list(a.transects.all())
+        overall_cpce = _overall_cpce_summary(transect_models)
+        total_transect_length = round(sum(
+            float(t.length) for t in transect_models if t.length is not None), 2)
+
+        contributors = []
+        for c in a.contributors.all():
+            name = c.get_full_name()
+            if not name and c.user is not None:
+                name = c.user.email
+            if name:
+                contributors.append(name)
 
         municipalities[m_id]['barangays'][b_id]['assessments'].append({
             'id': a.id,
@@ -6025,7 +6975,21 @@ def public_dashboard_data(request):
             'c': a.condition or '',
             'cc': cover,
             'mt': a.get_methodology_display_name(),
+            'ma': (a.methodology_author or '').strip(),
             'up': uploader_name,
+            'contrib': contributors,
+            'desc': (a.description or '').strip(),
+            'notes': (a.notes or '').strip(),
+            'approved': a.approved_at.strftime('%Y-%m-%d') if a.approved_at else '',
+            'hcc': hcc['key'] if hcc else '',
+            'hcc_label': hcc['label'] if hcc else '',
+            'dv': diversity['key'],
+            'dv_label': diversity['label'],
+            'taus': diversity['taus'],
+            'ov': overall_cpce,
+            'nt': len(transect_models),
+            'tl': total_transect_length,
+            'has_pdf': bool(a.thesis_pdf),
             'tr': transects_list,
         })
 
@@ -6075,13 +7039,16 @@ def public_dashboard_data(request):
             all_lats = []
             for ba in b_as:
                 for bt in ba['tr']:
-                    for depth_data in [bt['s'], bt['d']]:
-                        if depth_data['s']:
-                            all_lats.append(depth_data['s'][0])
-                            all_lngs.append(depth_data['s'][1])
-                        if depth_data['e']:
-                            all_lats.append(depth_data['e'][0])
-                            all_lngs.append(depth_data['e'][1])
+                    # 's' holds the transect's start/end coords: {'s': [...], 'e': [...]}
+                    for depth_data in [bt.get('s') or {}]:
+                        start = depth_data.get('s')
+                        end = depth_data.get('e')
+                        if start:
+                            all_lats.append(start[0])
+                            all_lngs.append(start[1])
+                        if end:
+                            all_lats.append(end[0])
+                            all_lngs.append(end[1])
 
             b_lat = None
             b_lng = None

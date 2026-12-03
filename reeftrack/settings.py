@@ -209,8 +209,8 @@ if not DEBUG:
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = True
 
-# Always-on security headers
-X_FRAME_OPTIONS = 'DENY'
+# Allow same-origin framing (CPCe viewer iframe); still blocks cross-site clickjacking.
+X_FRAME_OPTIONS = 'SAMEORIGIN'
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_BROWSER_XSS_FILTER = True
 SESSION_COOKIE_HTTPONLY = True
@@ -221,6 +221,8 @@ CSRF_COOKIE_SAMESITE = 'Lax'
 # File upload limits (bytes)
 FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024   # 10 MB — files above this go to temp disk
 DATA_UPLOAD_MAX_MEMORY_SIZE = 25 * 1024 * 1024    # 25 MB — max POST body
+# 50 CPCe `.cpc` + optional original images + Excel per transect.
+DATA_UPLOAD_MAX_NUMBER_FILES = 1000
 
 # Login/Logout URLs
 LOGIN_URL = 'login'

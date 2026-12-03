@@ -69,15 +69,54 @@
                     </div>
                 </div>
 
-                <!-- Add Transect Form -->
-                <div class="card border-primary mb-4">
-                    <div class="card-header bg-primary text-white">
-                        <h6 class="mb-0"><i class="fas fa-plus-circle"></i> Transect {{ transects|length|add:1 }}</h6>
+                <!-- Add / Edit Transect Form -->
+                <div class="card border-primary mb-4" id="transectFormCard">
+                    <div class="card-header {% if pending_transect.editing %}bg-warning text-dark{% else %}bg-primary text-white{% endif %}">
+                        <h6 class="mb-0">
+                            {% if pending_transect.editing %}
+                            <i class="fas fa-edit"></i> Editing Transect {{ pending_transect.transect_number }}
+                            {% else %}
+                            <i class="fas fa-plus-circle"></i> Transect {{ transects|length|add:1 }}
+                            {% endif %}
+                        </h6>
                     </div>
                     <div class="card-body">
                         <form method="POST" enctype="multipart/form-data" id="addTransectForm">
                             {% csrf_token %}
-                            <input type="hidden" name="action" value="add">
+                            <input type="hidden" name="action" value="{% if pending_transect.editing %}update{% else %}add{% endif %}">
+                            {% if pending_transect.editing %}<input type="hidden" name="index" value="{{ pending_transect.transect_index }}">{% endif %}
+
+                            {% if pending_transect.editing %}
+                            <div class="alert alert-warning d-flex justify-content-between align-items-center py-2">
+                                <div class="small mb-0">
+                                    <i class="fas fa-pen"></i>
+                                    Updating <strong>Transect {{ pending_transect.transect_number }}</strong>.
+                                    Leave the file fields empty to keep the current files; selecting new files replaces them.
+                                </div>
+                                <a href="?cancel_edit=1" class="btn btn-sm btn-outline-dark ms-2"><i class="fas fa-times"></i> Cancel</a>
+                            </div>
+                            <div class="alert alert-light border py-2">
+                                <div class="small fw-bold mb-1"><i class="fas fa-paperclip"></i> Currently attached (kept unless you upload replacements)</div>
+                                <div class="small">
+                                    <i class="fas fa-file-excel text-success"></i>
+                                    Excel: <strong>{{ pending_transect.excel_filename|default:"—" }}</strong>
+                                    {% if pending_transect.sheet_name %}(sheet: {{ pending_transect.sheet_name }}){% endif %}
+                                    <br>
+                                    <i class="fas fa-file-alt text-success"></i>
+                                    CPCe .cpc: <strong>{{ pending_transect.cpce_cpc_filenames|length }}/50</strong>
+                                    {% if pending_transect.cpce_cpc_filenames %}
+                                    <details class="mt-1"><summary class="text-muted">Show names</summary>
+                                        <ol class="small mb-0" style="max-height:120px;overflow:auto;">
+                                            {% for name in pending_transect.cpce_cpc_filenames %}<li>{{ name }}</li>{% endfor %}
+                                        </ol>
+                                    </details>
+                                    {% endif %}
+                                    {% if pending_transect.cpce_image_filenames %}
+                                    <i class="fas fa-image text-success"></i> Original images: <strong>{{ pending_transect.cpce_image_filenames|length }}</strong>
+                                    {% endif %}
+                                </div>
+                            </div>
+                            {% endif %}
 
                             <!-- Reference Match Alert -->
                             <div id="refMatchAlert" class="alert alert-warning d-none mb-3" role="alert">
@@ -99,26 +138,39 @@
                             </div>
 
                             <div class="row g-3">
-                                <!-- Shallow Section -->
-                                <div class="col-md-6">
-                                    <div class="card h-100 border-info">
+                                <!-- Single transect (one depth) -->
+                                <div class="col-12">
+                                    <div class="card border-info">
                                         <div class="card-body">
-                                            <h6 class="text-info mb-3">
-                                                <i class="fas fa-water"></i> Shallow
-                                                <span id="shallowLengthDisplay" class="badge bg-info ms-2" style="display:none;font-size:0.75rem;"></span>
-                                            </h6>
+                                            <div class="row g-2 mb-3">
+                                                <div class="col-md-6">
+                                                    <label class="form-label small fw-bold"><i class="fas fa-water"></i> Depth Zone</label>
+                                                    <select class="form-select form-select-sm" name="depth" id="depth">
+                                                        <option value="shallow" {% if pending_transect.depth == 'shallow' %}selected{% endif %}>Shallow</option>
+                                                        <option value="deep" {% if pending_transect.depth == 'deep' %}selected{% endif %}>Deep</option>
+                                                        <option value="na" {% if pending_transect.depth == 'na' %}selected{% endif %}>N/A (Not Applicable)</option>
+                                                    </select>
+                                                    <div class="form-text">Select whether this transect is Shallow, Deep, or N/A.</div>
+                                                </div>
+                                                <div class="col-md-6">
+                                                    <label class="form-label small fw-bold"><i class="fas fa-ruler"></i> Transect Length (m)</label>
+                                                    <input type="number" step="any" min="0" class="form-control form-control-sm"
+                                                           name="length" id="length" placeholder="e.g. 50" value="{{ pending_transect.length|default:'' }}">
+                                                    <div class="form-text">Optional. Enter the transect length in meters.</div>
+                                                </div>
+                                            </div>
                                             <div class="row g-2 mb-2">
                                                 <div class="col-6">
                                                     <label class="form-label small fw-bold">Start Latitude</label>
                                                     <input type="number" step="any" min="-90" max="90" required
                                                            class="form-control form-control-sm coord-input"
-                                                           name="shallow_start_lat" id="shallow_start_lat" placeholder="e.g. 6.1234567" value="{{ pending_transect.shallow_start_lat|default:'' }}">
+                                                           name="start_lat" id="start_lat" placeholder="e.g. 6.1234567" value="{{ pending_transect.start_lat|default:'' }}">
                                                 </div>
                                                 <div class="col-6">
                                                     <label class="form-label small fw-bold">Start Longitude</label>
                                                     <input type="number" step="any" min="-180" max="180" required
                                                            class="form-control form-control-sm coord-input"
-                                                           name="shallow_start_lng" id="shallow_start_lng" placeholder="e.g. 125.1234567" value="{{ pending_transect.shallow_start_lng|default:'' }}">
+                                                           name="start_lng" id="start_lng" placeholder="e.g. 125.1234567" value="{{ pending_transect.start_lng|default:'' }}">
                                                 </div>
                                             </div>
                                             <div class="row g-2 mb-3">
@@ -126,92 +178,66 @@
                                                     <label class="form-label small fw-bold">End Latitude</label>
                                                     <input type="number" step="any" min="-90" max="90" required
                                                            class="form-control form-control-sm coord-input"
-                                                           name="shallow_end_lat" id="shallow_end_lat" placeholder="e.g. 6.1245678" value="{{ pending_transect.shallow_end_lat|default:'' }}">
+                                                           name="end_lat" id="end_lat" placeholder="e.g. 6.1245678" value="{{ pending_transect.end_lat|default:'' }}">
                                                 </div>
                                                 <div class="col-6">
                                                     <label class="form-label small fw-bold">End Longitude</label>
                                                     <input type="number" step="any" min="-180" max="180" required
                                                            class="form-control form-control-sm coord-input"
-                                                           name="shallow_end_lng" id="shallow_end_lng" placeholder="e.g. 125.1245678" value="{{ pending_transect.shallow_end_lng|default:'' }}">
+                                                           name="end_lng" id="end_lng" placeholder="e.g. 125.1245678" value="{{ pending_transect.end_lng|default:'' }}">
                                                 </div>
                                             </div>
                                             <div class="row g-2 mb-3">
                                                 <div class="col-6">
                                                     <label class="form-label small fw-bold"><i class="fas fa-arrows-up-down text-info"></i> Estimated Depth (m)</label>
                                                     <input type="number" step="any" min="0" max="500" class="form-control form-control-sm"
-                                                           name="shallow_depth" id="shallow_depth" placeholder="e.g. 5" value="{{ pending_transect.shallow_depth|default:'' }}">
-                                                    <div class="form-text">Optional. Approximate depth of the shallow zone in meters.</div>
+                                                           name="depth_m" id="depth_m" placeholder="e.g. 5" value="{{ pending_transect.depth_m|default:'' }}">
+                                                    <div class="form-text">Optional. Approximate depth in meters.</div>
                                                 </div>
                                             </div>
                                             <label class="form-label small fw-bold">
                                                 <i class="fas fa-file-excel text-success"></i> CPCe Excel File
                                             </label>
                                             <input type="file" class="form-control form-control-sm"
-                                                   name="shallow_excel" accept=".xlsx,.xls">
+                                                   name="excel" id="excel" accept=".xlsx,.xls"{% if not pending_transect.editing %} required{% endif %}>
+                                            <div class="mt-2" id="sheetPickerWrap" style="display:none;">
+                                                <label class="form-label small fw-bold">
+                                                    <i class="fas fa-table-list text-info"></i> Which sheet is this transect?
+                                                </label>
+                                                <select class="form-select form-select-sm" name="sheet" id="sheet">
+                                                    <option value="">Detecting sheets&hellip;</option>
+                                                </select>
+                                                <div class="form-text" id="sheetHelp">
+                                                    Pick the worksheet that belongs to this transect. All sheets in the workbook are listed; those with a CPCe RESULTS SUMMARY CHART are marked.
+                                                </div>
+                                            </div>
                                             <div class="form-text">
-                                                Sub category cover data for shallow depth.
-                                                <a href="{% static 'files/sample_cpc_format.xlsx' %}" download class="text-success fw-bold">
-                                                    <i class="fas fa-download"></i> Download sample format
+                                                Upload the CPCe export for this transect (the worksheet with the
+                                                <strong>RESULTS SUMMARY CHART</strong>).
+                                                <a href="{% static 'files/sample_cpc_format.xlsx' %}?v=2" download class="text-success fw-bold">
+                                                    <i class="fas fa-download"></i> Download sample CPCe format
                                                 </a>
                                             </div>
-                                        </div>
-                                    </div>
-                                </div>
 
-                                <!-- Deep Section -->
-                                <div class="col-md-6">
-                                    <div class="card h-100 border-primary">
-                                        <div class="card-body">
-                                            <h6 class="text-primary mb-3">
-                                                <i class="fas fa-water"></i> Deep
-                                                <span id="deepLengthDisplay" class="badge bg-primary ms-2" style="display:none;font-size:0.75rem;"></span>
-                                            </h6>
-                                            <div class="row g-2 mb-2">
-                                                <div class="col-6">
-                                                    <label class="form-label small fw-bold">Start Latitude</label>
-                                                    <input type="number" step="any" min="-90" max="90" required
-                                                           class="form-control form-control-sm coord-input"
-                                                           name="deep_start_lat" id="deep_start_lat" placeholder="e.g. 6.1234567">
-                                                </div>
-                                                <div class="col-6">
-                                                    <label class="form-label small fw-bold">Start Longitude</label>
-                                                    <input type="number" step="any" min="-180" max="180" required
-                                                           class="form-control form-control-sm coord-input"
-                                                           name="deep_start_lng" id="deep_start_lng" placeholder="e.g. 125.1234567">
-                                                </div>
-                                            </div>
-                                            <div class="row g-2 mb-3">
-                                                <div class="col-6">
-                                                    <label class="form-label small fw-bold">End Latitude</label>
-                                                    <input type="number" step="any" min="-90" max="90" required
-                                                           class="form-control form-control-sm coord-input"
-                                                           name="deep_end_lat" id="deep_end_lat" placeholder="e.g. 6.1245678">
-                                                </div>
-                                                <div class="col-6">
-                                                    <label class="form-label small fw-bold">End Longitude</label>
-                                                    <input type="number" step="any" min="-180" max="180" required
-                                                           class="form-control form-control-sm coord-input"
-                                                           name="deep_end_lng" id="deep_end_lng" placeholder="e.g. 125.1245678">
-                                                </div>
-                                            </div>
-                                            <div class="row g-2 mb-3">
-                                                <div class="col-6">
-                                                    <label class="form-label small fw-bold"><i class="fas fa-arrows-up-down text-primary"></i> Estimated Depth (m)</label>
-                                                    <input type="number" step="any" min="0" max="500" class="form-control form-control-sm"
-                                                           name="deep_depth" id="deep_depth" placeholder="e.g. 10" value="{{ pending_transect.deep_depth|default:'' }}">
-                                                    <div class="form-text">Optional. Approximate depth of the deep zone in meters.</div>
-                                                </div>
-                                            </div>
-                                            <label class="form-label small fw-bold">
-                                                <i class="fas fa-file-excel text-success"></i> CPCe Excel File
+                                            <label class="form-label small fw-bold mt-3">
+                                                <i class="fas fa-file-alt text-success"></i> CPCe Source Files (.cpc)
                                             </label>
                                             <input type="file" class="form-control form-control-sm"
-                                                   name="deep_excel" accept=".xlsx,.xls">
+                                                   name="cpce_cpc" id="cpce_cpc" accept=".cpc" multiple{% if not pending_transect.editing %} required{% endif %}>
                                             <div class="form-text">
-                                                Sub category cover data for deep depth.
-                                                <a href="{% static 'files/sample_cpc_format.xlsx' %}" download class="text-success fw-bold">
-                                                    <i class="fas fa-download"></i> Download sample format
-                                                </a>
+                                                Upload exactly <strong>50 CPCe-generated <code>.cpc</code> files</strong> per transect
+                                                (one per CPCe-annotated source image). These are CPCe data files, not pictures;
+                                                original <code>.JPG</code> images referenced inside are not replaced.
+                                                Curators can review all 50 files. <span id="cpceCount"></span>
+                                            </div>
+                                            <label class="form-label small fw-bold mt-3">
+                                                <i class="fas fa-image text-success"></i> Original CPCe Images (.JPG/.JPEG/.PNG, optional)
+                                            </label>
+                                            <input type="file" class="form-control form-control-sm"
+                                                   name="cpce_images" id="cpce_images" accept=".jpg,.jpeg,.png" multiple>
+                                            <div class="form-text">
+                                                Upload original images referenced by <code>.cpc</code> (e.g. <code>PA280381.JPG</code>) to see the photo with CPCe point overlay.
+                                                Matching is by filename. Without the original image, a `.cpc` point preview/raw text is shown.
                                             </div>
                                         </div>
                                     </div>
@@ -223,8 +249,9 @@
                                 <label class="form-label small fw-bold"><i class="fas fa-map"></i> Map Preview</label>
                                 <div id="transectMap" style="height:350px; border-radius:8px; border:1px solid #dee2e6;"></div>
                                 <div class="d-flex gap-3 mt-2 flex-wrap">
-                                    <small><span style="display:inline-block; width:14px; height:3px; background:#0dcaf0; vertical-align:middle;"></span> Shallow transect</small>
-                                    <small><span style="display:inline-block; width:14px; height:3px; background:#0d6efd; vertical-align:middle;"></span> Deep transect</small>
+                                    <small><span style="display:inline-block; width:14px; height:3px; background:#06b6d4; vertical-align:middle;"></span> Shallow</small>
+                                    <small><span style="display:inline-block; width:14px; height:3px; background:#2563eb; vertical-align:middle;"></span> Deep</small>
+                                    <small><span style="display:inline-block; width:14px; height:3px; background:#6c757d; vertical-align:middle;"></span> N/A</small>
                                     {% if barangay_boundary %}
                                     <small><span style="display:inline-block; width:12px; height:12px; background:rgba(14,124,134,.15); border:2px solid #0E7C86; vertical-align:middle;"></span> {{ barangay.name|default:pending.barangay_name }} boundary</small>
                                     {% endif %}
@@ -235,9 +262,16 @@
                             </div>
 
                             <div class="mt-3 text-end">
+                                {% if pending_transect.editing %}
+                                <a href="?cancel_edit=1" class="btn btn-outline-secondary"><i class="fas fa-times"></i> Cancel</a>
+                                <button type="submit" class="btn btn-warning">
+                                    <i class="fas fa-save"></i> Update Transect
+                                </button>
+                                {% else %}
                                 <button type="submit" class="btn btn-primary">
                                     <i class="fas fa-plus"></i> Add This Transect
                                 </button>
+                                {% endif %}
                             </div>
                         </form>
                     </div>
@@ -247,11 +281,17 @@
                 {% if transects %}
                 <h6 class="mb-3"><i class="fas fa-list text-success"></i> Added Transects</h6>
                 {% for t in transects %}
-                <div class="card mb-3 border-secondary">
+                <div class="card mb-3 border-secondary" id="transect-card-{{ forloop.counter0 }}">
                     <div class="card-header bg-light d-flex justify-content-between align-items-center py-2">
                         <strong><i class="fas fa-ruler-horizontal"></i> Transect {{ t.transect_number }}</strong>
                         <div class="d-flex align-items-center gap-1">
                             <button type="button" class="btn btn-sm btn-outline-info" data-prev-zoom="{{ forloop.counter0 }}" title="View on map"><i class="fas fa-map-marker-alt"></i></button>
+                            <form method="POST" class="d-inline">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="edit">
+                                <input type="hidden" name="index" value="{{ forloop.counter0 }}">
+                                <button type="submit" class="btn btn-sm btn-outline-primary" title="Edit transect"><i class="fas fa-edit"></i></button>
+                            </form>
                             <form method="POST" class="d-inline">
                                 {% csrf_token %}
                                 <input type="hidden" name="action" value="remove">
@@ -265,42 +305,37 @@
                     </div>
                     <div class="card-body py-2">
                         <div class="row text-small">
-                            <div class="col-md-6">
-                                <strong class="text-info"><i class="fas fa-water"></i> Shallow:</strong>
-                                {% if t.shallow_start_lat or t.shallow_end_lat %}
-                                    <br><small>Start: {{ t.shallow_start_lat|default:"-" }}, {{ t.shallow_start_lng|default:"-" }}</small>
-                                    <br><small>End: {{ t.shallow_end_lat|default:"-" }}, {{ t.shallow_end_lng|default:"-" }}</small>
-                                    {% if t.shallow_start_lat and t.shallow_start_lng and t.shallow_end_lat and t.shallow_end_lng %}
-                                    <br><small class="text-info fw-bold"><i class="fas fa-ruler"></i> <span class="prev-length" data-slat="{{ t.shallow_start_lat }}" data-slng="{{ t.shallow_start_lng }}" data-elat="{{ t.shallow_end_lat }}" data-elng="{{ t.shallow_end_lng }}"></span></small>
-                                    {% endif %}
+                            <div class="col-12">
+                                <strong><i class="fas fa-water"></i> Depth:</strong>
+                                <span class="badge {% if t.depth == 'shallow' %}bg-info{% elif t.depth == 'deep' %}bg-primary{% else %}bg-secondary{% endif %}">
+                                    {% if t.depth == 'na' %}N/A{% else %}{{ t.depth|title }}{% endif %}
+                                </span>
+                                {% if t.start_lat or t.end_lat %}
+                                    <br><small>Start: {{ t.start_lat|default:"-" }}, {{ t.start_lng|default:"-" }}</small>
+                                    <br><small>End: {{ t.end_lat|default:"-" }}, {{ t.end_lng|default:"-" }}</small>
                                 {% else %}
-                                    <span class="text-muted">No coordinates</span>
+                                    <br><span class="text-muted">No coordinates</span>
                                 {% endif %}
-                                {% if t.shallow_depth %}
-                                    <br><small class="text-info fw-bold"><i class="fas fa-arrows-up-down"></i> Estimated Depth: {{ t.shallow_depth }} m</small>
+                                {% if t.length %}
+                                    <br><small class="text-info fw-bold"><i class="fas fa-ruler"></i> Length: {{ t.length }} m</small>
                                 {% endif %}
-                                {% if t.shallow_filename %}
-                                    <br><small class="text-success"><i class="fas fa-file-excel"></i> {{ t.shallow_filename }}
-                                    ({{ t.shallow_species|length }} sub categories)</small>
+                                {% if t.depth_m %}
+                                    <br><small class="text-info fw-bold"><i class="fas fa-arrows-up-down"></i> Estimated Depth: {{ t.depth_m }} m</small>
                                 {% endif %}
-                            </div>
-                            <div class="col-md-6">
-                                <strong class="text-primary"><i class="fas fa-water"></i> Deep:</strong>
-                                {% if t.deep_start_lat or t.deep_end_lat %}
-                                    <br><small>Start: {{ t.deep_start_lat|default:"-" }}, {{ t.deep_start_lng|default:"-" }}</small>
-                                    <br><small>End: {{ t.deep_end_lat|default:"-" }}, {{ t.deep_end_lng|default:"-" }}</small>
-                                    {% if t.deep_start_lat and t.deep_start_lng and t.deep_end_lat and t.deep_end_lng %}
-                                    <br><small class="text-primary fw-bold"><i class="fas fa-ruler"></i> <span class="prev-length" data-slat="{{ t.deep_start_lat }}" data-slng="{{ t.deep_start_lng }}" data-elat="{{ t.deep_end_lat }}" data-elng="{{ t.deep_end_lng }}"></span></small>
-                                    {% endif %}
-                                {% else %}
-                                    <span class="text-muted">No coordinates</span>
+                                {% if t.excel_filename %}
+                                    <br><small class="text-success"><i class="fas fa-file-excel"></i> {{ t.excel_filename }}
+                                    ({{ t.species|length }} coral species)</small>
                                 {% endif %}
-                                {% if t.deep_depth %}
-                                    <br><small class="text-primary fw-bold"><i class="fas fa-arrows-up-down"></i> Estimated Depth: {{ t.deep_depth }} m</small>
+                                <br><small class="{% if t.cpce_cpc_filenames|length == 50 %}text-success{% else %}text-danger{% endif %}"><i class="fas fa-file-alt"></i> {{ t.cpce_cpc_filenames|length }}/50 CPCe .cpc files</small>
+                                {% if t.cpce_cpc_filenames %}
+                                <details class="mt-1"><summary class="small text-muted">Show selected .cpc names</summary>
+                                    <ol class="small mb-0" style="max-height:180px;overflow:auto;">
+                                        {% for name in t.cpce_cpc_filenames %}<li>{{ name }}</li>{% endfor %}
+                                    </ol>
+                                </details>
                                 {% endif %}
-                                {% if t.deep_filename %}
-                                    <br><small class="text-success"><i class="fas fa-file-excel"></i> {{ t.deep_filename }}
-                                    ({{ t.deep_species|length }} sub categories)</small>
+                                {% if t.sheet_name %}
+                                    <br><small class="text-muted"><i class="fas fa-table-list"></i> Sheet: {{ t.sheet_name }}</small>
                                 {% endif %}
                             </div>
                         </div>
@@ -336,14 +371,10 @@
 document.addEventListener('DOMContentLoaded', function() {
     // ── Coordinate validation (no Leaflet dependency) ──
     var coordFields = [
-        {id: 'shallow_start_lat', label: 'Shallow Start Latitude', min: -90, max: 90},
-        {id: 'shallow_start_lng', label: 'Shallow Start Longitude', min: -180, max: 180},
-        {id: 'shallow_end_lat', label: 'Shallow End Latitude', min: -90, max: 90},
-        {id: 'shallow_end_lng', label: 'Shallow End Longitude', min: -180, max: 180},
-        {id: 'deep_start_lat', label: 'Deep Start Latitude', min: -90, max: 90},
-        {id: 'deep_start_lng', label: 'Deep Start Longitude', min: -180, max: 180},
-        {id: 'deep_end_lat', label: 'Deep End Latitude', min: -90, max: 90},
-        {id: 'deep_end_lng', label: 'Deep End Longitude', min: -180, max: 180},
+        {id: 'start_lat', label: 'Start Latitude', min: -90, max: 90},
+        {id: 'start_lng', label: 'Start Longitude', min: -180, max: 180},
+        {id: 'end_lat', label: 'End Latitude', min: -90, max: 90},
+        {id: 'end_lng', label: 'End Longitude', min: -180, max: 180},
     ];
 
     document.getElementById('addTransectForm').addEventListener('submit', function(e) {
@@ -366,6 +397,12 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
             }
         });
+        var isEditing = {{ pending_transect.editing|yesno:"true,false" }};
+        var cpceEl = document.getElementById('cpce_cpc');
+        if (!isEditing && cpceEl && cpceEl.files.length !== 50) {
+            e.preventDefault();
+            errors.push('Upload exactly 50 CPCe .cpc files for this transect.');
+        }
         if (errors.length > 0) {
             e.preventDefault();
             var existingAlert = document.getElementById('coordValidationAlert');
@@ -380,6 +417,16 @@ document.addEventListener('DOMContentLoaded', function() {
             alertDiv.scrollIntoView({behavior: 'smooth', block: 'center'});
         }
     });
+
+    // CPCe .cpc count while uploading
+    var cpceCountEl = document.getElementById('cpceCount');
+    var cpceInput = document.getElementById('cpce_cpc');
+    if (cpceInput) {
+        cpceInput.addEventListener('change', function() {
+            var n = this.files.length;
+            if (cpceCountEl) cpceCountEl.textContent = '(' + n + ' of 50 selected' + (n === 50 ? ', ok' : '') + ')';
+        });
+    }
 
     // Clear invalid state on input
     coordFields.forEach(function(f) {
@@ -418,12 +465,9 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
         document.getElementById('transectMap').innerHTML = '<div class="alert alert-warning m-2"><i class="fas fa-exclamation-triangle me-1"></i> Map could not be loaded. Coordinates can still be entered manually.</div>';
     }
 
-    var shallowLine = null;
-    var deepLine = null;
-    var shallowStartMarker = null;
-    var shallowEndMarker = null;
-    var deepStartMarker = null;
-    var deepEndMarker = null;
+    var transectLine = null;
+    var startMarker = null;
+    var endMarker = null;
 
     function makeIcon(color, label) {
         return L.divIcon({
@@ -439,9 +483,6 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
         var pts = [];
         if (t.sLat && t.sLng && t.eLat && t.eLng) {
             pts.push([t.sLat, t.sLng], [t.eLat, t.eLng]);
-        }
-        if (t.dSLat && t.dSLng && t.dELat && t.dELng) {
-            pts.push([t.dSLat, t.dSLng], [t.dELat, t.dELng]);
         }
         var b = pts.length ? L.latLngBounds(pts) : null;
         if (b) {
@@ -470,76 +511,47 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
         return parts.join('.') + ' m';
     }
 
-    function updateLengthDisplay() {
-        var sL1 = getVal('shallow_start_lat'), sN1 = getVal('shallow_start_lng');
-        var sL2 = getVal('shallow_end_lat'),   sN2 = getVal('shallow_end_lng');
-        var dL1 = getVal('deep_start_lat'),     dN1 = getVal('deep_start_lng');
-        var dL2 = getVal('deep_end_lat'),       dN2 = getVal('deep_end_lng');
-        var sEl = document.getElementById('shallowLengthDisplay');
-        var dEl = document.getElementById('deepLengthDisplay');
-        if (sEl) {
-            if (sL1 !== null && sN1 !== null && sL2 !== null && sN2 !== null) {
-                sEl.textContent = haversine(sL1, sN1, sL2, sN2).toFixed(1) + ' m';
-                sEl.style.display = '';
-            } else {
-                sEl.textContent = '';
-                sEl.style.display = 'none';
-            }
-        }
-        if (dEl) {
-            if (dL1 !== null && dN1 !== null && dL2 !== null && dN2 !== null) {
-                dEl.textContent = haversine(dL1, dN1, dL2, dN2).toFixed(1) + ' m';
-                dEl.style.display = '';
-            } else {
-                dEl.textContent = '';
-                dEl.style.display = 'none';
-            }
-        }
+    function depthColor(depth) {
+        if (depth === 'deep') return '#2563eb';
+        if (depth === 'na') return '#6c757d';
+        return '#06b6d4';
+    }
+
+    function depthDisplay(depth) {
+        if (depth === 'deep') return 'Deep';
+        if (depth === 'na') return 'N/A';
+        return 'Shallow';
     }
 
     function updateMap() {
         if (!map) return;
-        var sLat1 = getVal('shallow_start_lat'), sLng1 = getVal('shallow_start_lng');
-        var sLat2 = getVal('shallow_end_lat'),   sLng2 = getVal('shallow_end_lng');
-        var dLat1 = getVal('deep_start_lat'),     dLng1 = getVal('deep_start_lng');
-        var dLat2 = getVal('deep_end_lat'),       dLng2 = getVal('deep_end_lng');
+        var sLat1 = getVal('start_lat'), sLng1 = getVal('start_lng');
+        var sLat2 = getVal('end_lat'),   sLng2 = getVal('end_lng');
 
-        var sDepthInput = document.getElementById('shallow_depth');
-        var dDepthInput = document.getElementById('deep_depth');
-        var sDepthText = (sDepthInput && sDepthInput.value.trim()) ? '<br><b>Transect Depth:</b> ' + sDepthInput.value.trim() + ' m' : '';
-        var dDepthText = (dDepthInput && dDepthInput.value.trim()) ? '<br><b>Transect Depth:</b> ' + dDepthInput.value.trim() + ' m' : '';
+        var depthSel = document.getElementById('depth');
+        var depthVal = depthSel ? depthSel.value : 'shallow';
+        var color = depthColor(depthVal);
+        var depthLabel = depthDisplay(depthVal);
 
-        if (shallowLine) { map.removeLayer(shallowLine); shallowLine = null; }
-        if (deepLine)    { map.removeLayer(deepLine);    deepLine = null; }
-        if (shallowStartMarker) { map.removeLayer(shallowStartMarker); shallowStartMarker = null; }
-        if (shallowEndMarker)   { map.removeLayer(shallowEndMarker);   shallowEndMarker = null; }
-        if (deepStartMarker)    { map.removeLayer(deepStartMarker);    deepStartMarker = null; }
-        if (deepEndMarker)      { map.removeLayer(deepEndMarker);      deepEndMarker = null; }
+        var depthMInput = document.getElementById('depth_m');
+        var depthMText = (depthMInput && depthMInput.value.trim()) ? '<br><b>Estimated Depth:</b> ' + depthMInput.value.trim() + ' m' : '';
+
+        if (transectLine) { map.removeLayer(transectLine); transectLine = null; }
+        if (startMarker)  { map.removeLayer(startMarker);  startMarker = null; }
+        if (endMarker)    { map.removeLayer(endMarker);    endMarker = null; }
 
         var bounds = [];
 
         if (sLat1 !== null && sLng1 !== null) {
-            shallowStartMarker = L.marker([sLat1, sLng1], {icon: makeIcon('#0dcaf0', 'S')}).addTo(map).bindPopup('Shallow Start');
+            startMarker = L.marker([sLat1, sLng1], {icon: makeIcon(color, 'S')}).addTo(map).bindPopup(depthLabel + ' Start');
             bounds.push([sLat1, sLng1]);
         }
         if (sLat2 !== null && sLng2 !== null) {
-            shallowEndMarker = L.marker([sLat2, sLng2], {icon: makeIcon('#0dcaf0', 'E')}).addTo(map).bindPopup('Shallow End');
+            endMarker = L.marker([sLat2, sLng2], {icon: makeIcon(color, 'E')}).addTo(map).bindPopup(depthLabel + ' End');
             bounds.push([sLat2, sLng2]);
         }
         if (sLat1 !== null && sLng1 !== null && sLat2 !== null && sLng2 !== null) {
-            shallowLine = L.polyline([[sLat1, sLng1], [sLat2, sLng2]], {color: '#0dcaf0', weight: 4, opacity: 0.9}).addTo(map).bindPopup('<b>Transect Type:</b> Shallow Transect<br><b>Transect Length:</b> ' + formatLength(haversine(sLat1, sLng1, sLat2, sLng2)) + sDepthText);
-        }
-
-        if (dLat1 !== null && dLng1 !== null) {
-            deepStartMarker = L.marker([dLat1, dLng1], {icon: makeIcon('#0d6efd', 'S')}).addTo(map).bindPopup('Deep Start');
-            bounds.push([dLat1, dLng1]);
-        }
-        if (dLat2 !== null && dLng2 !== null) {
-            deepEndMarker = L.marker([dLat2, dLng2], {icon: makeIcon('#0d6efd', 'E')}).addTo(map).bindPopup('Deep End');
-            bounds.push([dLat2, dLng2]);
-        }
-        if (dLat1 !== null && dLng1 !== null && dLat2 !== null && dLng2 !== null) {
-            deepLine = L.polyline([[dLat1, dLng1], [dLat2, dLng2]], {color: '#0d6efd', weight: 4, opacity: 0.9}).addTo(map).bindPopup('<b>Transect Type:</b> Deep Transect<br><b>Transect Length:</b> ' + formatLength(haversine(dLat1, dLng1, dLat2, dLng2)) + dDepthText);
+            transectLine = L.polyline([[sLat1, sLng1], [sLat2, sLng2]], {color: color, weight: 4, opacity: 0.9}).addTo(map).bindPopup('<b>Transect Type:</b> ' + depthLabel + ' Transect<br><b>Transect Length:</b> ' + formatLength(haversine(sLat1, sLng1, sLat2, sLng2)) + depthMText);
         }
 
         if (bounds.length === 1) {
@@ -547,16 +559,73 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
         } else if (bounds.length > 0) {
             map.fitBounds(bounds, {padding: [60, 60], maxZoom: 18});
         }
-        updateLengthDisplay();
     }
 
     document.querySelectorAll('.coord-input').forEach(function(el) {
         el.addEventListener('input', updateMap);
     });
-    ['shallow_depth', 'deep_depth'].forEach(function(id) {
+    ['depth', 'depth_m'].forEach(function(id) {
         var el = document.getElementById(id);
-        if (el) el.addEventListener('input', updateMap);
+        if (el) {
+            el.addEventListener('input', updateMap);
+            el.addEventListener('change', updateMap);
+        }
     });
+
+    // ── CPCe sheet picker: list the workbook's sheets as soon as a file is chosen ──
+    var excelInput = document.getElementById('excel');
+    var sheetWrap = document.getElementById('sheetPickerWrap');
+    var sheetSelect = document.getElementById('sheet');
+    var sheetHelp = document.getElementById('sheetHelp');
+    if (excelInput && sheetWrap && sheetSelect) {
+        excelInput.addEventListener('change', function() {
+            var file = this.files && this.files[0];
+            if (!file) {
+                sheetWrap.style.display = 'none';
+                sheetSelect.innerHTML = '<option value="">Detecting sheets&hellip;</option>';
+                return;
+            }
+            sheetWrap.style.display = '';
+            sheetSelect.disabled = true;
+            sheetSelect.innerHTML = '<option value="">Reading sheets&hellip;</option>';
+            var fd = new FormData();
+            fd.append('excel', file);
+            var tokenEl = document.querySelector('[name=csrfmiddlewaretoken]');
+            var headers = {};
+            if (tokenEl) headers['X-CSRFToken'] = tokenEl.value;
+            fetch('/assessment/cpce-sheets/', {method: 'POST', headers: headers, body: fd})
+                .then(function(r) { return r.json().then(function(d) { return {ok: r.ok, data: d}; }); })
+                .then(function(res) {
+                    sheetSelect.disabled = false;
+                    if (!res.ok || !res.data.sheets || res.data.sheets.length === 0) {
+                        sheetSelect.innerHTML = '<option value="">Auto-detect</option>';
+                        if (sheetHelp) sheetHelp.textContent = (res.data && res.data.error) || 'Could not read the workbook.';
+                        return;
+                    }
+                    sheetSelect.innerHTML = '';
+                    res.data.sheets.forEach(function(s) {
+                        var opt = document.createElement('option');
+                        opt.value = s.name;
+                        opt.textContent = s.name + (s.has_summary ? ' — CPCe summary' : '');
+                        sheetSelect.appendChild(opt);
+                    });
+                    if (res.data.suggested) sheetSelect.value = res.data.suggested;
+                    if (sheetHelp) {
+                        sheetHelp.textContent = 'All ' + res.data.sheets.length + ' sheet(s) are listed. ';
+                        if (res.data.sheets.length === 1) {
+                            sheetHelp.textContent += 'It was selected automatically.';
+                        } else {
+                            sheetHelp.textContent += 'Pick the worksheet that belongs to this transect; sheets with a CPCe RESULTS SUMMARY CHART work.';
+                        }
+                    }
+                })
+                .catch(function() {
+                    sheetSelect.disabled = false;
+                    sheetSelect.innerHTML = '<option value="">Auto-detect</option>';
+                    if (sheetHelp) sheetHelp.textContent = 'Could not read the workbook. The summary sheet will be auto-detected.';
+                });
+        });
+    }
 
     // ── Reference match detection ──
     var refMatchTimer = null;
@@ -565,16 +634,12 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
     var refMatchSource = document.getElementById('refMatchSource');
 
     function checkReferenceMatch() {
-        var sLat = document.getElementById('shallow_start_lat').value;
-        var sLng = document.getElementById('shallow_start_lng').value;
-        var sELat = document.getElementById('shallow_end_lat').value;
-        var sELng = document.getElementById('shallow_end_lng').value;
-        var dLat = document.getElementById('deep_start_lat').value;
-        var dLng = document.getElementById('deep_start_lng').value;
-        var dELat = document.getElementById('deep_end_lat').value;
-        var dELng = document.getElementById('deep_end_lng').value;
+        var sLat = document.getElementById('start_lat').value;
+        var sLng = document.getElementById('start_lng').value;
+        var sELat = document.getElementById('end_lat').value;
+        var sELng = document.getElementById('end_lng').value;
 
-        var filled = [sLat, sLng, sELat, sELng, dLat, dLng, dELat, dELng].filter(function(v) { return v !== ''; }).length;
+        var filled = [sLat, sLng, sELat, sELng].filter(function(v) { return v !== ''; }).length;
         if (filled < 2) {
             refMatchAlert.classList.add('d-none');
             return;
@@ -582,10 +647,8 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
 
         var params = new URLSearchParams({
             barangay_id: barangayId,
-            shallow_start_lat: sLat, shallow_start_lng: sLng,
-            shallow_end_lat: sELat, shallow_end_lng: sELng,
-            deep_start_lat: dLat, deep_start_lng: dLng,
-            deep_end_lat: dELat, deep_end_lng: dELng,
+            start_lat: sLat, start_lng: sLng,
+            end_lat: sELat, end_lng: sELng,
         });
 
         fetch('/api/check-reference-match/?' + params.toString())
@@ -619,11 +682,13 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
 
     document.getElementById('refMatchUseBtn').addEventListener('click', function() {
         if (!lastMatchedRef) return;
-        var fields = ['shallow_start_lat','shallow_start_lng','shallow_end_lat','shallow_end_lng','deep_start_lat','deep_start_lng','deep_end_lat','deep_end_lng'];
+        var fields = ['start_lat','start_lng','end_lat','end_lng'];
         fields.forEach(function(f) {
             var el = document.getElementById(f);
             if (lastMatchedRef[f]) el.value = lastMatchedRef[f];
         });
+        var depthSel = document.getElementById('depth');
+        if (depthSel && lastMatchedRef.depth) depthSel.value = lastMatchedRef.depth;
         updateMap();
         refMatchAlert.classList.remove('alert-warning');
         refMatchAlert.classList.add('alert-success');
@@ -641,16 +706,13 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
     var prevTransects = [
         {% for t in transects %}
         {
-            sLat: {{ t.shallow_start_lat|default:"null" }},
-            sLng: {{ t.shallow_start_lng|default:"null" }},
-            eLat: {{ t.shallow_end_lat|default:"null" }},
-            eLng: {{ t.shallow_end_lng|default:"null" }},
-            dSLat: {{ t.deep_start_lat|default:"null" }},
-            dSLng: {{ t.deep_start_lng|default:"null" }},
-            dELat: {{ t.deep_end_lat|default:"null" }},
-            dELng: {{ t.deep_end_lng|default:"null" }},
-            sDepth: {{ t.shallow_depth|default:"null" }},
-            dDepth: {{ t.deep_depth|default:"null" }}
+            depth: '{{ t.depth }}',
+            sLat: {{ t.start_lat|default:"null" }},
+            sLng: {{ t.start_lng|default:"null" }},
+            eLat: {{ t.end_lat|default:"null" }},
+            eLng: {{ t.end_lng|default:"null" }},
+            len: {{ t.length|default:"null" }},
+            depthM: {{ t.depth_m|default:"null" }}
         }{% if not forloop.last %},{% endif %}
         {% endfor %}
     ];
@@ -659,17 +721,12 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
         var prevBounds = [];
         prevTransects.forEach(function(t, i) {
             var num = i + 1;
+            var label = depthDisplay(t.depth);
             if (t.sLat && t.sLng && t.eLat && t.eLng) {
-                L.polyline([[t.sLat, t.sLng], [t.eLat, t.eLng]], {color: '#6c757d', weight: 3, opacity: 0.7, dashArray: '6,4'}).addTo(map).bindPopup('<b>Transect Type:</b> Shallow Transect<br><b>Transect Length:</b> ' + formatLength(haversine(t.sLat, t.sLng, t.eLat, t.eLng)) + (t.sDepth ? '<br><b>Transect Depth:</b> ' + t.sDepth + ' m' : '')).on('click', function(){ zoomToTransect(t); });
-                L.marker([t.sLat, t.sLng], {icon: makeIcon('#6c757d', 'S' + num)}).addTo(map).bindPopup('T' + num + ' Shallow Start').on('click', function(){ zoomToTransect(t); });
-                L.marker([t.eLat, t.eLng], {icon: makeIcon('#6c757d', 'E' + num)}).addTo(map).bindPopup('T' + num + ' Shallow End').on('click', function(){ zoomToTransect(t); });
+                L.polyline([[t.sLat, t.sLng], [t.eLat, t.eLng]], {color: '#6c757d', weight: 3, opacity: 0.7, dashArray: '6,4'}).addTo(map).bindPopup('<b>Transect Type:</b> ' + label + ' Transect<br><b>Transect Length:</b> ' + formatLength(haversine(t.sLat, t.sLng, t.eLat, t.eLng)) + (t.depthM ? '<br><b>Estimated Depth:</b> ' + t.depthM + ' m' : '')).on('click', function(){ zoomToTransect(t); });
+                L.marker([t.sLat, t.sLng], {icon: makeIcon('#6c757d', 'S' + num)}).addTo(map).bindPopup('T' + num + ' ' + label + ' Start').on('click', function(){ zoomToTransect(t); });
+                L.marker([t.eLat, t.eLng], {icon: makeIcon('#6c757d', 'E' + num)}).addTo(map).bindPopup('T' + num + ' ' + label + ' End').on('click', function(){ zoomToTransect(t); });
                 prevBounds.push([t.sLat, t.sLng], [t.eLat, t.eLng]);
-            }
-            if (t.dSLat && t.dSLng && t.dELat && t.dELng) {
-                L.polyline([[t.dSLat, t.dSLng], [t.dELat, t.dELng]], {color: '#6c757d', weight: 3, opacity: 0.7, dashArray: '6,4'}).addTo(map).bindPopup('<b>Transect Type:</b> Deep Transect<br><b>Transect Length:</b> ' + formatLength(haversine(t.dSLat, t.dSLng, t.dELat, t.dELng)) + (t.dDepth ? '<br><b>Transect Depth:</b> ' + t.dDepth + ' m' : '')).on('click', function(){ zoomToTransect(t); });
-                L.marker([t.dSLat, t.dSLng], {icon: makeIcon('#6c757d', 'S' + num)}).addTo(map).bindPopup('T' + num + ' Deep Start').on('click', function(){ zoomToTransect(t); });
-                L.marker([t.dELat, t.dELng], {icon: makeIcon('#6c757d', 'E' + num)}).addTo(map).bindPopup('T' + num + ' Deep End').on('click', function(){ zoomToTransect(t); });
-                prevBounds.push([t.dSLat, t.dSLng], [t.dELat, t.dELng]);
             }
         });
         if (prevBounds.length > 0) {
@@ -707,13 +764,11 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
                     var col = document.createElement('div');
                     col.className = 'col-12';
 
-                    var shallow = [];
-                    if (s.shallow_start_lat && s.shallow_start_lng) shallow.push(parseFloat(s.shallow_start_lat).toFixed(6) + ', ' + parseFloat(s.shallow_start_lng).toFixed(6));
-                    if (s.shallow_end_lat && s.shallow_end_lng) shallow.push(parseFloat(s.shallow_end_lat).toFixed(6) + ', ' + parseFloat(s.shallow_end_lng).toFixed(6));
+                    var coords = [];
+                    if (s.start_lat && s.start_lng) coords.push(parseFloat(s.start_lat).toFixed(6) + ', ' + parseFloat(s.start_lng).toFixed(6));
+                    if (s.end_lat && s.end_lng) coords.push(parseFloat(s.end_lat).toFixed(6) + ', ' + parseFloat(s.end_lng).toFixed(6));
 
-                    var deep = [];
-                    if (s.deep_start_lat && s.deep_start_lng) deep.push(parseFloat(s.deep_start_lat).toFixed(6) + ', ' + parseFloat(s.deep_start_lng).toFixed(6));
-                    if (s.deep_end_lat && s.deep_end_lng) deep.push(parseFloat(s.deep_end_lat).toFixed(6) + ', ' + parseFloat(s.deep_end_lng).toFixed(6));
+                    var depthLabel = depthDisplay(s.depth);
 
                     col.innerHTML =
                         '<div class="card border-secondary mb-2">' +
@@ -722,8 +777,7 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
                                     '<div>' +
                                         '<strong class="text-secondary">' + s.date + '</strong>' +
                                         '<div class="small text-muted mt-1">' +
-                                            '<span class="text-info"><i class="fas fa-water"></i> Shallow:</span> ' + (shallow.length > 0 ? shallow.join(' &rarr; ') : '<em>—</em>') +
-                                            '<br><span class="text-primary"><i class="fas fa-water"></i> Deep:</span> ' + (deep.length > 0 ? deep.join(' &rarr; ') : '<em>—</em>') +
+                                            '<span class="text-info"><i class="fas fa-water"></i> ' + depthLabel + ':</span> ' + (coords.length > 0 ? coords.join(' &rarr; ') : '<em>—</em>') +
                                         '</div>' +
                                     '</div>' +
                                     '<div class="d-flex gap-1">' +
@@ -742,14 +796,12 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
                     col.querySelector('.suggestion-use-btn').addEventListener('click', function(e) {
                         e.stopPropagation();
                         var t = JSON.parse(this.getAttribute('data-transect'));
-                        document.getElementById('shallow_start_lat').value = t.shallow_start_lat || '';
-                        document.getElementById('shallow_start_lng').value = t.shallow_start_lng || '';
-                        document.getElementById('shallow_end_lat').value = t.shallow_end_lat || '';
-                        document.getElementById('shallow_end_lng').value = t.shallow_end_lng || '';
-                        document.getElementById('deep_start_lat').value = t.deep_start_lat || '';
-                        document.getElementById('deep_start_lng').value = t.deep_start_lng || '';
-                        document.getElementById('deep_end_lat').value = t.deep_end_lat || '';
-                        document.getElementById('deep_end_lng').value = t.deep_end_lng || '';
+                        document.getElementById('start_lat').value = t.start_lat || '';
+                        document.getElementById('start_lng').value = t.start_lng || '';
+                        document.getElementById('end_lat').value = t.end_lat || '';
+                        document.getElementById('end_lng').value = t.end_lng || '';
+                        var depthSel = document.getElementById('depth');
+                        if (depthSel && t.depth) depthSel.value = t.depth;
                         updateMap();
                         document.getElementById('addTransectForm').scrollIntoView({behavior: 'smooth'});
                     });
@@ -765,13 +817,12 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
                                 var sugMap = L.map('sugMap' + idx, {minZoom: 5, maxZoom: 18});
                                 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {attribution: 'Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ, USGS', maxZoom: 18, maxNativeZoom: 16}).addTo(sugMap);
                                 addBoundaryTo(sugMap);
-                                var sIcon = L.divIcon({className:'',html:'<div style="background:#0dcaf0;color:#000;font-weight:bold;width:18px;height:18px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:9px;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4);">S</div>',iconSize:[18,18],iconAnchor:[9,9]});
-                                var dIcon = L.divIcon({className:'',html:'<div style="background:#0d6efd;color:#fff;font-weight:bold;width:18px;height:18px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:9px;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4);">D</div>',iconSize:[18,18],iconAnchor:[9,9]});
+                                var dColor = depthColor(s.depth);
+                                var sIcon = L.divIcon({className:'',html:'<div style="background:'+dColor+';color:#fff;font-weight:bold;width:18px;height:18px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:9px;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4);">S</div>',iconSize:[18,18],iconAnchor:[9,9]});
+                                var eIcon = L.divIcon({className:'',html:'<div style="background:'+dColor+';color:#fff;font-weight:bold;width:18px;height:18px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:9px;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4);">E</div>',iconSize:[18,18],iconAnchor:[9,9]});
                                 var b = [];
-                                if (s.shallow_start_lat && s.shallow_start_lng) { L.marker([s.shallow_start_lat,s.shallow_start_lng],{icon:sIcon}).addTo(sugMap); b.push([s.shallow_start_lat,s.shallow_start_lng]); }
-                                if (s.shallow_end_lat && s.shallow_end_lng) { L.marker([s.shallow_end_lat,s.shallow_end_lng],{icon:sIcon}).addTo(sugMap); b.push([s.shallow_end_lat,s.shallow_end_lng]); if(s.shallow_start_lat&&s.shallow_start_lng) L.polyline([[s.shallow_start_lat,s.shallow_start_lng],[s.shallow_end_lat,s.shallow_end_lng]],{color:'#0dcaf0',weight:3}).addTo(sugMap); }
-                                if (s.deep_start_lat && s.deep_start_lng) { L.marker([s.deep_start_lat,s.deep_start_lng],{icon:dIcon}).addTo(sugMap); b.push([s.deep_start_lat,s.deep_start_lng]); }
-                                if (s.deep_end_lat && s.deep_end_lng) { L.marker([s.deep_end_lat,s.deep_end_lng],{icon:dIcon}).addTo(sugMap); b.push([s.deep_end_lat,s.deep_end_lng]); if(s.deep_start_lat&&s.deep_start_lng) L.polyline([[s.deep_start_lat,s.deep_start_lng],[s.deep_end_lat,s.deep_end_lng]],{color:'#0d6efd',weight:3}).addTo(sugMap); }
+                                if (s.start_lat && s.start_lng) { L.marker([s.start_lat,s.start_lng],{icon:sIcon}).addTo(sugMap); b.push([s.start_lat,s.start_lng]); }
+                                if (s.end_lat && s.end_lng) { L.marker([s.end_lat,s.end_lng],{icon:eIcon}).addTo(sugMap); b.push([s.end_lat,s.end_lng]); if(s.start_lat&&s.start_lng) L.polyline([[s.start_lat,s.start_lng],[s.end_lat,s.end_lng]],{color:dColor,weight:3}).addTo(sugMap); }
                                 if(b.length>0) sugMap.fitBounds(b,{padding:[20,20],maxZoom:15});
                                 else sugMap.setView([6.0,125.0],10);
                             }
@@ -805,18 +856,15 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
                             var allMap = L.map('allSugMap', {minZoom: 5, maxZoom: 18});
                             L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {attribution: 'Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ, USGS', maxZoom: 18, maxNativeZoom: 16}).addTo(allMap);
                             var bbAll = addBoundaryTo(allMap);
-                            var colors = ['#0dcaf0','#0d6efd','#198754','#ffc107','#dc3545','#6f42c1'];
                             var bds = [];
                             allSuggestions.forEach(function(s, i) {
-                                var c = colors[i % colors.length];
+                                var c = depthColor(s.depth);
                                 var shortLabel = s.date.replace(', 20','').replace(' ','');
                                 var tIcon = function(label) {
                                     return L.divIcon({className:'',html:'<div style="background:'+c+';color:#fff;font-weight:bold;width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:9px;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4);">'+label+'</div>',iconSize:[20,20],iconAnchor:[10,10]});
                                 };
-                                if(s.shallow_start_lat&&s.shallow_start_lng){L.marker([s.shallow_start_lat,s.shallow_start_lng],{icon:tIcon(shortLabel)}).addTo(allMap).bindPopup(s.date+' Shallow Start');bds.push([s.shallow_start_lat,s.shallow_start_lng]);}
-                                if(s.shallow_end_lat&&s.shallow_end_lng){L.marker([s.shallow_end_lat,s.shallow_end_lng],{icon:tIcon(shortLabel)}).addTo(allMap).bindPopup(s.date+' Shallow End');bds.push([s.shallow_end_lat,s.shallow_end_lng]);if(s.shallow_start_lat&&s.shallow_start_lng)L.polyline([[s.shallow_start_lat,s.shallow_start_lng],[s.shallow_end_lat,s.shallow_end_lng]],{color:c,weight:3}).addTo(allMap);}
-                                if(s.deep_start_lat&&s.deep_start_lng){L.marker([s.deep_start_lat,s.deep_start_lng],{icon:tIcon(shortLabel)}).addTo(allMap).bindPopup(s.date+' Deep Start');bds.push([s.deep_start_lat,s.deep_start_lng]);}
-                                if(s.deep_end_lat&&s.deep_end_lng){L.marker([s.deep_end_lat,s.deep_end_lng],{icon:tIcon(shortLabel)}).addTo(allMap).bindPopup(s.date+' Deep End');bds.push([s.deep_end_lat,s.deep_end_lng]);if(s.deep_start_lat&&s.deep_start_lng)L.polyline([[s.deep_start_lat,s.deep_start_lng],[s.deep_end_lat,s.deep_end_lng]],{color:c,weight:3,dashArray:'6,4'}).addTo(allMap);}
+                                if(s.start_lat&&s.start_lng){L.marker([s.start_lat,s.start_lng],{icon:tIcon(shortLabel)}).addTo(allMap).bindPopup(s.date+' Start');bds.push([s.start_lat,s.start_lng]);}
+                                if(s.end_lat&&s.end_lng){L.marker([s.end_lat,s.end_lng],{icon:tIcon(shortLabel)}).addTo(allMap).bindPopup(s.date+' End');bds.push([s.end_lat,s.end_lng]);if(s.start_lat&&s.start_lng)L.polyline([[s.start_lat,s.start_lng],[s.end_lat,s.end_lng]],{color:c,weight:3}).addTo(allMap);}
                             });
                             if(bds.length>0) allMap.fitBounds(bds,{padding:[30,30],maxZoom:15});
                             else if (bbAll) allMap.fitBounds(bbAll.getBounds(),{padding:[30,30],maxZoom:15});
@@ -836,6 +884,12 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
             el.textContent = haversine(sLat, sLng, eLat, eLng).toFixed(1) + ' m';
         }
     });
+
+    // ── Scroll to the form when editing an existing transect ──
+    {% if pending_transect.editing %}
+    var editCard = document.getElementById('transectFormCard');
+    if (editCard) editCard.scrollIntoView({behavior: 'smooth', block: 'start'});
+    {% endif %}
 });
 </script>
 

@@ -51,67 +51,37 @@
                     </div>
                     <div class="card-body py-3">
                         <div class="row text-center">
-                            <div class="col-4">
+                            <div class="col-6">
                                 <div class="fw-bold text-primary fs-4">{{ species_count }}</div>
                                 <small class="text-muted">Total Sub Categories</small>
                             </div>
-                            <div class="col-4">
-                                <div class="fw-bold text-info fs-4">{{ transect.shallow_species|length }}</div>
-                                <small class="text-muted">Shallow</small>
-                            </div>
-                            <div class="col-4">
-                                <div class="fw-bold text-primary fs-4">{{ transect.deep_species|length }}</div>
-                                <small class="text-muted">Deep</small>
+                            <div class="col-6">
+                                <div class="fw-bold text-info fs-4">{{ transect.species|length }}</div>
+                                <small class="text-muted">Species</small>
                             </div>
                         </div>
-                        {% if transect.shallow_start_lat or transect.shallow_end_lat %}
+                        {% if transect.start_lat or transect.end_lat %}
                         <div class="text-center mt-2">
                             <small class="text-muted">
                                 <i class="fas fa-map-marker-alt"></i>
-                                Shallow: {{ transect.shallow_start_lat|default:"-" }}, {{ transect.shallow_start_lng|default:"-" }} → {{ transect.shallow_end_lat|default:"-" }}, {{ transect.shallow_end_lng|default:"-" }}
-                                {% if transect.deep_start_lat or transect.deep_end_lat %}
-                                    | Deep: {{ transect.deep_start_lat|default:"-" }}, {{ transect.deep_start_lng|default:"-" }} → {{ transect.deep_end_lat|default:"-" }}, {{ transect.deep_end_lng|default:"-" }}
-                                {% endif %}
+                                {{ transect.depth }}: {{ transect.start_lat|default:"-" }}, {{ transect.start_lng|default:"-" }} → {{ transect.end_lat|default:"-" }}, {{ transect.end_lng|default:"-" }}
                             </small>
                         </div>
                         {% endif %}
                     </div>
                 </div>
 
-                <!-- Species Tables -->
-                {% if transect.shallow_species %}
+                <!-- Species Table -->
+                {% if transect.species %}
                 <div class="mb-3">
-                    <h6 class="text-info"><i class="fas fa-water"></i> Shallow Sub Categories</h6>
+                    <h6 class="text-info"><i class="fas fa-water"></i> Sub Categories</h6>
                     <div class="table-responsive" style="max-height:200px; overflow-y:auto;">
                         <table class="table table-sm table-hover mb-0">
                             <thead class="table-light sticky-top">
                                 <tr><th>#</th><th>Sub Category</th><th>Family</th><th class="text-end">Cover %</th></tr>
                             </thead>
                             <tbody>
-                                {% for sp in transect.shallow_species %}
-                                <tr>
-                                    <td>{{ forloop.counter }}</td>
-                                    <td>{{ sp.display_sub_category }}</td>
-                                    <td><span class="badge bg-secondary">{{ sp.display_major_category }}</span></td>
-                                    <td class="text-end">{{ sp.cover }}</td>
-                                </tr>
-                                {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-                {% endif %}
-
-                {% if transect.deep_species %}
-                <div class="mb-3">
-                    <h6 class="text-primary"><i class="fas fa-water"></i> Deep Sub Categories</h6>
-                    <div class="table-responsive" style="max-height:200px; overflow-y:auto;">
-                        <table class="table table-sm table-hover mb-0">
-                            <thead class="table-light sticky-top">
-                                <tr><th>#</th><th>Sub Category</th><th>Family</th><th class="text-end">Cover %</th></tr>
-                            </thead>
-                            <tbody>
-                                {% for sp in transect.deep_species %}
+                                {% for sp in transect.species %}
                                 <tr>
                                     <td>{{ forloop.counter }}</td>
                                     <td>{{ sp.display_sub_category }}</td>

@@ -63,7 +63,11 @@
                                 </div>
                                 <div class="col-md-3">
                                     <small class="text-muted">Methodology</small><br>
-                                    <strong>{{ pending.methodology|title }}</strong>
+                                    <strong>{{ methodology_display }}</strong>
+                                </div>
+                                <div class="col-md-3">
+                                    <small class="text-muted">Methodology Author</small><br>
+                                    <strong>{{ pending.methodology_author|default:"Not specified" }}</strong>
                                 </div>
                             </div>
                             {% if pending.description %}
@@ -84,8 +88,92 @@
                                 {% if pending.thesis_tmp %}<span class="badge bg-danger me-1"><i class="fas fa-file-pdf"></i> Thesis PDF</span>{% endif %}
                                 {% if pending.image_tmps %}<span class="badge bg-info"><i class="fas fa-images"></i> {{ pending.image_tmps|length }} image(s)</span>{% endif %}
                             </div>
+
+                            <hr class="my-3">
+                            <div class="row g-3 align-items-center">
+                                <div class="col-6 col-md-3">
+                                    <div class="rt-stat">
+                                        <div class="rt-stat-value">{{ transects|length }}</div>
+                                        <div class="rt-stat-label">Transect(s)</div>
+                                    </div>
+                                </div>
+                                <div class="col-6 col-md-3">
+                                    <div class="rt-stat">
+                                        <div class="rt-stat-value">{{ species_validation|length }}</div>
+                                        <div class="rt-stat-label">Unique sub categories</div>
+                                    </div>
+                                </div>
+                                <div class="col-12 col-md-6">
+                                    {% if overall_cover is not None %}
+                                    <div class="rt-health-box" style="border-color:{{ overall_health.color }};">
+                                        <div>
+                                            <div class="rt-stat-label">Overall hard coral cover</div>
+                                            <div class="rt-health-cover" style="color:{{ overall_health.color }};">{{ overall_cover|floatformat:2 }}%</div>
+                                        </div>
+                                        <div class="rt-health-badge" style="background:{{ overall_health.color }}15;color:{{ overall_health.color }};border:1px solid {{ overall_health.color }}40;">
+                                            <span class="rt-health-dot" style="background:{{ overall_health.color }};"></span>
+                                            {{ overall_health.label }}
+                                        </div>
+                                    </div>
+                                    <div class="rt-health-box mt-2" style="border-color:{{ overall_diversity.color }};">
+                                        <div>
+                                            <div class="rt-stat-label">Overall coral diversity</div>
+                                            <div class="rt-health-cover" style="color:{{ overall_diversity.color }};">{{ overall_taus }} <span style="font-size:.6em;font-weight:600;">TAUs</span></div>
+                                        </div>
+                                        <div class="rt-health-badge" style="background:{{ overall_diversity.color }}15;color:{{ overall_diversity.color }};border:1px solid {{ overall_diversity.color }}40;">
+                                            <span class="rt-health-dot" style="background:{{ overall_diversity.color }};"></span>
+                                            {{ overall_diversity.label }}
+                                        </div>
+                                    </div>
+                                    {% endif %}
+                                </div>
+                            </div>
+                            <div class="form-text mt-2">
+                                <i class="fas fa-info-circle"></i>
+                                Graded separately with the <strong>Licuanan et al. (2020)</strong> scale &mdash;
+                                hard coral cover: A &gt;44%, B &gt;33&ndash;44%, C &gt;22&ndash;33%, D 0&ndash;22%;
+                                coral diversity (TAUs): A &gt;26, B &gt;22&ndash;26, C &gt;18&ndash;22, D 0&ndash;18.
+                                Only hard coral is counted; algae, abiotic and other-biota rows are shown in the
+                                summary chart but never scored.
+                            </div>
                         </div>
                     </div>
+
+                    <!-- Overall CPCe Results Summary -->
+                    {% if overall_summary.major %}
+                    <div class="card mb-4 border-success">
+                        <div class="card-header bg-success text-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <h6 class="mb-0"><i class="fas fa-chart-pie"></i> Overall CPCe Results Summary</h6>
+                            <small>{{ overall_summary.transect_count }} transect{{ overall_summary.transect_count|pluralize }} pooled{% if overall_summary.total_points %} &middot; {{ overall_summary.total_points }} points{% endif %}</small>
+                        </div>
+                        <div class="card-body">
+                            <div class="table-responsive">
+                                <table class="table table-sm table-hover mb-2">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>CPCe Category</th>
+                                            <th class="text-end">Total Points</th>
+                                            <th class="text-end">Mean Cover %</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {% for m in overall_summary.major %}
+                                        <tr>
+                                            <td>{{ m.name }}</td>
+                                            <td class="text-end">{{ m.points|default_if_none:"-" }}</td>
+                                            <td class="text-end"><strong>{{ m.percent|floatformat:2 }}</strong></td>
+                                        </tr>
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                            <small class="text-muted">
+                                <i class="fas fa-info-circle"></i>
+                                Mean cover is averaged across all {{ overall_summary.transect_count }} transect{{ overall_summary.transect_count|pluralize }}; points are pooled totals.
+                            </small>
+                        </div>
+                    </div>
+                    {% endif %}
 
                     <!-- Species Validation -->
                     {% if species_validation %}
@@ -207,60 +295,82 @@
                     <div class="card mb-4 border-primary">
                         <div class="card-header bg-primary text-white d-flex justify-content-between">
                             <h6 class="mb-0"><i class="fas fa-ruler-horizontal"></i> Transect {{ t.transect_number }}</h6>
-                            <small>
-                                {% if t.shallow_species %}{{ t.shallow_species|length }} shallow{% endif %}
-                                {% if t.shallow_species and t.deep_species %} | {% endif %}
-                                {% if t.deep_species %}{{ t.deep_species|length }} deep{% endif %}
-                                sub categories
-                            </small>
+                            <small>{{ t.species|length }} hard coral sub categories</small>
                         </div>
                         <div class="card-body">
-                            <!-- Location Info -->
+                            <!-- Transect Details -->
                             <div class="row g-3 mb-3">
                                 <div class="col-md-6">
-                                    <h6 class="text-info"><i class="fas fa-water"></i> Shallow</h6>
-                                    <small>
-                                        {% if t.shallow_start_lat or t.shallow_end_lat %}
-                                            Start: {{ t.shallow_start_lat|default:"-" }}, {{ t.shallow_start_lng|default:"-" }}<br>
-                                            End: {{ t.shallow_end_lat|default:"-" }}, {{ t.shallow_end_lng|default:"-" }}
-                                        {% else %}
-                                            <span class="text-muted">No coordinates provided</span>
-                                        {% endif %}
-                                    </small>
+                                    <h6 class="text-info mb-2">
+                                        <i class="fas fa-water"></i>
+                                        {% if t.depth == 'shallow' %}Shallow{% elif t.depth == 'deep' %}Deep{% else %}N/A{% endif %}
+                                        Transect &middot; <span class="text-dark">{{ t.excel_filename|default:"No file" }}</span>
+                                        {% if t.sheet_name %}<span class="text-muted fw-normal" style="font-size:0.8em;">&middot; sheet {{ t.sheet_name }}</span>{% endif %}
+                                    </h6>
+                                    <table class="table table-sm table-borderless mb-0 rt-detail-table">
+                                        <tr><th>Length</th><td>{% if t.length %}{{ t.length }} m{% else %}&mdash;{% endif %}</td></tr>
+                                        <tr><th>Estimated depth</th><td>{% if t.depth_m %}{{ t.depth_m }} m{% else %}&mdash;{% endif %}</td></tr>
+                                        <tr><th>Start</th><td>{% if t.start_lat %}{{ t.start_lat }}, {{ t.start_lng }}{% else %}&mdash;{% endif %}</td></tr>
+                                        <tr><th>End</th><td>{% if t.end_lat %}{{ t.end_lat }}, {{ t.end_lng }}{% else %}&mdash;{% endif %}</td></tr>
+                                        <tr><th>CPCe sheet</th><td>{% if t.sheet_name %}{{ t.sheet_name }}{% else %}<span class="text-muted">Auto-detected</span>{% endif %}</td></tr>
+                                        <tr><th>Sub categories</th><td>{{ t.species|length }}</td></tr>
+                                    </table>
                                 </div>
                                 <div class="col-md-6">
-                                    <h6 class="text-primary"><i class="fas fa-water"></i> Deep</h6>
-                                    <small>
-                                        {% if t.deep_start_lat or t.deep_end_lat %}
-                                            Start: {{ t.deep_start_lat|default:"-" }}, {{ t.deep_start_lng|default:"-" }}<br>
-                                            End: {{ t.deep_end_lat|default:"-" }}, {{ t.deep_end_lng|default:"-" }}
-                                        {% else %}
-                                            <span class="text-muted">No coordinates provided</span>
-                                        {% endif %}
-                                    </small>
+                                    {% if t.hard_coral_cover is not None %}
+                                    <div class="rt-health-box" style="border-color:{{ t.health.color }};">
+                                        <div>
+                                            <div class="rt-stat-label">Hard coral cover (this transect)</div>
+                                            <div class="rt-health-cover" style="color:{{ t.health.color }};">{{ t.hard_coral_cover|floatformat:2 }}%</div>
+                                        </div>
+                                        <div class="rt-health-badge" style="background:{{ t.health.color }}15;color:{{ t.health.color }};border:1px solid {{ t.health.color }}40;">
+                                            <span class="rt-health-dot" style="background:{{ t.health.color }};"></span>
+                                            {{ t.health.label }}
+                                        </div>
+                                    </div>
+                                    <div class="rt-health-box mt-2" style="border-color:{{ t.diversity.color }};">
+                                        <div>
+                                            <div class="rt-stat-label">Coral diversity (this transect)</div>
+                                            <div class="rt-health-cover" style="color:{{ t.diversity.color }};">{{ t.taus }} <span style="font-size:.6em;font-weight:600;">TAUs</span></div>
+                                        </div>
+                                        <div class="rt-health-badge" style="background:{{ t.diversity.color }}15;color:{{ t.diversity.color }};border:1px solid {{ t.diversity.color }}40;">
+                                            <span class="rt-health-dot" style="background:{{ t.diversity.color }};"></span>
+                                            {{ t.diversity.label }}
+                                        </div>
+                                    </div>
+                                    {% endif %}
                                 </div>
                             </div>
 
-                            <!-- Shallow Species Table -->
-                            {% if t.shallow_species %}
-                            <h6 class="text-info mt-3"><i class="fas fa-table"></i> Shallow Sub Categories</h6>
+                            <!-- CPCe .cpc source files + original images -->
+                            {% if t.cpce_cpc_filenames %}
+                            <h6 class="text-secondary mt-3"><i class="fas fa-file-alt"></i> CPCe `.cpc` Source Files <span class="badge bg-secondary">{{ t.cpce_cpc_filenames|length }}/50</span></h6>
+                            <details class="mb-2"><summary class="small fw-bold">Show {{ t.cpce_cpc_filenames|length }} `.cpc`</summary>
+                                <ol class="small mb-0 mt-1" style="max-height:180px;overflow:auto;">
+                                    {% for name in t.cpce_cpc_filenames %}<li><a href="{% url 'pending_cpce_cpc_preview' forloop.parentloop.counter0 forloop.counter0 %}" target="_blank" rel="noopener">{{ name }}</a> <a class="small" href="{% url 'pending_cpce_cpc_view' forloop.parentloop.counter0 forloop.counter0 %}" target="_blank" rel="noopener">(raw)</a></li>{% endfor %}
+                                </ol>
+                            </details>
+                            {% endif %}
+                            <!-- CPCe RESULTS SUMMARY CHART -->
+                            {% if t.summary.major %}
+                            <h6 class="text-secondary mt-3">
+                                <i class="fas fa-chart-pie"></i> CPCe Results Summary{% if t.sheet_name %} <span class="text-muted fw-normal" style="font-size:0.8em;">&middot; sheet {{ t.sheet_name }}</span>{% endif %}{% if t.summary.total_points %} <span class="text-muted fw-normal" style="font-size:0.8em;">({{ t.summary.total_points }} points)</span>{% endif %}
+                            </h6>
                             <div class="table-responsive">
-                                <table class="table table-sm table-hover">
+                                <table class="table table-sm table-hover mb-3">
                                     <thead class="table-light">
                                         <tr>
-                                            <th>#</th>
-                                            <th>Sub Category</th>
-                                            <th>Family (Major Category)</th>
+                                            <th>CPCe Category</th>
+                                            <th class="text-end">Points</th>
                                             <th class="text-end">Cover %</th>
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        {% for sp in t.shallow_species %}
+                                        {% for m in t.summary.major %}
                                         <tr>
-                                            <td>{{ forloop.counter }}</td>
-                                            <td>{{ sp.display_sub_category }}</td>
-                                            <td><span class="badge bg-secondary">{{ sp.display_major_category }}</span></td>
-                                            <td class="text-end"><strong>{{ sp.cover }}</strong></td>
+                                            <td>{{ m.name }}</td>
+                                            <td class="text-end">{{ m.points|default_if_none:"-" }}</td>
+                                            <td class="text-end"><strong>{{ m.percent|floatformat:2 }}</strong></td>
                                         </tr>
                                         {% endfor %}
                                     </tbody>
@@ -268,35 +378,33 @@
                             </div>
                             {% endif %}
 
-                            <!-- Deep Species Table -->
-                            {% if t.deep_species %}
-                            <h6 class="text-primary mt-3"><i class="fas fa-table"></i> Deep Sub Categories</h6>
+                            <!-- Species Table -->
+                            {% if t.species %}
+                            <h6 class="text-info mt-3"><i class="fas fa-table"></i> Hard Coral Sub Categories <span class="badge bg-secondary">{{ t.species|length }}</span></h6>
                             <div class="table-responsive">
                                 <table class="table table-sm table-hover">
                                     <thead class="table-light">
                                         <tr>
                                             <th>#</th>
                                             <th>Sub Category</th>
-                                            <th>Family (Major Category)</th>
+                                            <th>Family</th>
                                             <th class="text-end">Cover %</th>
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        {% for sp in t.deep_species %}
+                                        {% for sp in t.species %}
                                         <tr>
                                             <td>{{ forloop.counter }}</td>
                                             <td>{{ sp.display_sub_category }}</td>
                                             <td><span class="badge bg-secondary">{{ sp.display_major_category }}</span></td>
-                                            <td class="text-end"><strong>{{ sp.cover }}</strong></td>
+                                            <td class="text-end"><strong>{{ sp.cover|floatformat:2 }}</strong></td>
                                         </tr>
                                         {% endfor %}
                                     </tbody>
                                 </table>
                             </div>
-                            {% endif %}
-
-                            {% if not t.shallow_species and not t.deep_species %}
-                            <p class="text-muted text-center py-2 mb-0">No sub category data parsed from Excel files.</p>
+                            {% else %}
+                            <p class="text-muted text-center py-2 mb-0">No hard coral sub categories found in this sheet.</p>
                             {% endif %}
                         </div>
                     </div>
@@ -384,6 +492,69 @@
 }
 .step-connector.active {
     background: #198754;
+}
+.rt-stat {
+    text-align: center;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 0.6rem 0.5rem;
+}
+.rt-stat-value {
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: #0f172a;
+    line-height: 1.1;
+}
+.rt-stat-label {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #64748b;
+}
+.rt-health-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-left-width: 4px;
+    border-radius: 8px;
+    padding: 0.65rem 0.85rem;
+}
+.rt-health-cover {
+    font-size: 1.35rem;
+    font-weight: 700;
+    line-height: 1.1;
+}
+.rt-health-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    border-radius: 5px;
+    padding: 0.2rem 0.6rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.rt-health-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+.rt-detail-table th {
+    width: 42%;
+    font-weight: 600;
+    color: #64748b;
+    font-size: 0.82rem;
+    padding: 0.2rem 0.5rem 0.2rem 0;
+}
+.rt-detail-table td {
+    font-size: 0.85rem;
+    padding: 0.2rem 0;
+    color: #0f172a;
 }
 @media (max-width: 575.98px) {
     .step-connector { display: none; }

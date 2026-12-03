@@ -107,6 +107,17 @@
                         </div>
                     </div>
 
+                    {% if user.profile.role == 'contributor' %}
+                    <div class="mb-3">
+                        <label for="id_trainer" class="form-label">Who's the trainer</label>
+                        {{ form.trainer }}
+                        {% if form.trainer.errors %}
+                            <div class="text-danger small">{{ form.trainer.errors }}</div>
+                        {% endif %}
+                        <div class="form-text">Only applicable to contributors. Leave blank if none.</div>
+                    </div>
+                    {% endif %}
+
                     <div class="mb-3">
                         <label for="id_email" class="form-label">Email <span class="text-danger">*</span></label>
                         {{ form.email }}

@@ -242,7 +242,7 @@ body{visibility:visible!important;opacity:1!important;overflow:hidden!important;
       <div class="rt-dash-fg"><label><i class="fas fa-city"></i> Municipality</label><select id="fMuni"><option value="all">All</option></select></div>
       <div class="rt-dash-fg"><label><i class="fas fa-home"></i> Barangay</label><select id="fBrgy"><option value="all">All</option></select></div>
       <div class="rt-dash-fg"><label><i class="fas fa-calendar"></i> Year</label><div class="rt-dash-yr"><input type="number" id="fYearFrom" placeholder="From" min="2015" max="2030"><span>—</span><input type="number" id="fYearTo" placeholder="To" min="2015" max="2030"></div></div>
-      <div class="rt-dash-fg"><label><i class="fas fa-heartbeat"></i> Health</label><select id="fHealth"><option value="all">All</option><option value="excellent">Excellent &gt;65%</option><option value="good">Good 45-65%</option><option value="fair">Fair 25-45%</option><option value="poor">Poor &lt;25%</option></select></div>
+      <div class="rt-dash-fg"><label><i class="fas fa-heartbeat"></i> Health</label><select id="fHealth"><option value="all">All</option><option value="excellent">Category A &gt;44%</option><option value="good">Category B &gt;33&ndash;44%</option><option value="fair">Category C &gt;22&ndash;33%</option><option value="poor">Category D 0&ndash;22%</option></select></div>
       <button id="btnTransects" class="rt-dash-tbtn rt-dash-tbtn-green"><i class="fas fa-draw-polygon"></i> Transects</button>
       <button id="btnResetFilters" class="rt-dash-tbtn" style="color:#dc2626;border-color:#fecaca;" onclick="resetFilters()"><i class="fas fa-times"></i> Reset</button>
     </div>
@@ -251,10 +251,10 @@ body{visibility:visible!important;opacity:1!important;overflow:hidden!important;
     <button id="mobileFilterToggle" class="rt-dash-mobile-toggle" style="bottom:124px;background:var(--rt-navy)!important;"><i class="fas fa-sliders-h"></i></button>
     <div class="rt-dash-legendbar">
       <span class="rt-dash-leg-t"><i class="fas fa-palette"></i></span>
-      <span class="rt-dash-leg"><span class="rt-dash-dot" style="background:#16a34a"></span>Excellent</span>
-      <span class="rt-dash-leg"><span class="rt-dash-dot" style="background:#2563eb"></span>Good</span>
-      <span class="rt-dash-leg"><span class="rt-dash-dot" style="background:#d97706"></span>Fair</span>
-      <span class="rt-dash-leg"><span class="rt-dash-dot" style="background:#dc2626"></span>Poor</span>
+      <span class="rt-dash-leg"><span class="rt-dash-dot" style="background:#16a34a"></span>Category A</span>
+      <span class="rt-dash-leg"><span class="rt-dash-dot" style="background:#2563eb"></span>Category B</span>
+      <span class="rt-dash-leg"><span class="rt-dash-dot" style="background:#d97706"></span>Category C</span>
+      <span class="rt-dash-leg"><span class="rt-dash-dot" style="background:#dc2626"></span>Category D</span>
       <span class="rt-dash-leg"><span class="rt-dash-dot" style="background:#6b7280"></span>Unknown</span>
       <span class="rt-dash-leg"><span class="rt-dash-dot" style="background:#8b5cf6"></span>Start</span>
       <span class="rt-dash-leg"><span class="rt-dash-dot" style="background:#f472b6"></span>End</span>
@@ -306,10 +306,10 @@ body{visibility:visible!important;opacity:1!important;overflow:hidden!important;
       <div class="rt-dash-card-h"><i class="fas fa-heartbeat"></i> Reef Health Summary</div>
       <div class="rt-dash-card-b">
         <div class="rt-dash-hgrid">
-          <div class="rt-dash-hs"><div class="rt-dash-hc" style="color:#16a34a" id="hExc">0</div><div class="rt-dash-hl">Excellent</div></div>
-          <div class="rt-dash-hs"><div class="rt-dash-hc" style="color:#2563eb" id="hGood">0</div><div class="rt-dash-hl">Good</div></div>
-          <div class="rt-dash-hs"><div class="rt-dash-hc" style="color:#d97706" id="hFair">0</div><div class="rt-dash-hl">Fair</div></div>
-          <div class="rt-dash-hs"><div class="rt-dash-hc" style="color:#dc2626" id="hPoor">0</div><div class="rt-dash-hl">Poor</div></div>
+          <div class="rt-dash-hs"><div class="rt-dash-hc" style="color:#16a34a" id="hExc">0</div><div class="rt-dash-hl">Category A</div></div>
+          <div class="rt-dash-hs"><div class="rt-dash-hc" style="color:#2563eb" id="hGood">0</div><div class="rt-dash-hl">Category B</div></div>
+          <div class="rt-dash-hs"><div class="rt-dash-hc" style="color:#d97706" id="hFair">0</div><div class="rt-dash-hl">Category C</div></div>
+          <div class="rt-dash-hs"><div class="rt-dash-hc" style="color:#dc2626" id="hPoor">0</div><div class="rt-dash-hl">Category D</div></div>
         </div>
         <div class="rt-dash-sitesbox" id="topExc"></div>
         <div class="rt-dash-sitesbox" id="topPoor"></div>
@@ -1049,6 +1049,20 @@ function renderAList(){
   list.innerHTML=h;
 }
 
+function esc(s){if(s==null)return '';return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+var CATMAP={excellent:'A',good:'B',fair:'C',poor:'D'};
+function catLabel(c){var k=CATMAP[c]||'';return k?'Category '+k:(c?c.charAt(0).toUpperCase()+c.slice(1):'N/A');}
+function cpceTable(ov){
+  if(!ov||!ov.major||!ov.major.length)return '';
+  var rows=ov.major.map(function(r){
+    return '<tr><td>'+esc(r.name)+'</td><td style="text-align:right;">'+(r.points!=null?r.points:'-')+'</td><td style="text-align:right;"><strong>'+(typeof r.percent==='number'?r.percent.toFixed(2):r.percent)+'</strong></td></tr>';
+  }).join('');
+  return '<div class="rt-dash-dr" style="display:block;margin-top:.4rem;"><span><i class="fas fa-chart-pie"></i> Overall CPCe Results Summary</span>'+
+    '<div style="margin-top:.25rem;font-size:.7rem;color:var(--rt-ink-soft);">'+ov.transect_count+' transect'+(ov.transect_count===1?'':'s')+' pooled'+(ov.total_points?' · '+ov.total_points+' points':'')+'</div>'+
+    '<table style="width:100%;border-collapse:collapse;font-size:.72rem;margin-top:.3rem;">'+
+      '<thead><tr style="border-bottom:1px solid #e5e7eb;"><th style="text-align:left;">CPCe Category</th><th style="text-align:right;">Total Points</th><th style="text-align:right;">Mean Cover %</th></tr></thead>'+
+      '<tbody>'+rows+'</tbody></table></div>';
+}
 function showBDetails(b,m){
   document.getElementById('backToMuniBtn').style.display='';
   var el=document.getElementById('pDetails');
@@ -1064,14 +1078,38 @@ function showBDetails(b,m){
   var years={};allA.forEach(function(a){var y=parseInt(a.d.split('-')[0]);years[y]=true;});
   var yearList=Object.keys(years).sort(function(a,b){return b-a;});
   var yearOpts=yearList.map(function(y){return '<option value="'+y+'">'+y+'</option>';}).join('');
-  var condText=b.lc?b.lc.charAt(0).toUpperCase()+b.lc.slice(1):'N/A';
-  el.innerHTML='<div class="rt-dash-bh"><div class="rt-dash-bn">'+b.name+'</div><div class="rt-dash-bmtag"><i class="fas fa-city"></i> '+m.name+', '+m.province+'</div></div>'+
+  var condText=catLabel(b.lc);
+  var la=allA.length?allA[0]:null;
+  var CATCOL={A:'#16a34a',B:'#3b82f6',C:'#f59e0b',D:'#dc2626'};
+  function dr(icon,label,value){return '<div class="rt-dash-dr"><span>'+icon+' '+label+'</span><span>'+value+'</span></div>';}
+  var latestHtml='';
+  if(la){
+    var lac=HC[la.c]||'#6b7280';
+    latestHtml='<div class="rt-dash-ddh" onclick="this.nextElementSibling.classList.toggle(\'rt-dash-ddo\');this.querySelector(\'i\').classList.toggle(\'rt-dash-ddi\')"><span><i class="fas fa-star"></i> Latest Assessment</span><i class="fas fa-chevron-down"></i></div>'+
+      '<div class="rt-dash-ddc rt-dash-ddo">'+
+        dr('🗓️','Date',esc(la.d))+
+        dr('🧭','Methodology',esc(la.mt||'—'))+
+        dr('👤','Methodology Author',esc(la.ma||'Not specified'))+
+        dr('📝','Assessed By',esc(la.up||'—'))+
+        (la.contrib&&la.contrib.length?dr('👥','Contributors',esc(la.contrib.join(', '))):'')+
+        dr('✅','Approved On',esc(la.approved||'—'))+
+        dr('🌡️','Hard-coral Cover',la.cc!==null?la.cc+'%':'N/A')+
+        dr('🐚','Health Grade','<span class="rt-dash-badge" style="background:'+lac+';color:#fff">'+esc(la.hcc_label||condText)+'</span>')+
+        dr('🐠','Coral Diversity',esc(la.dv_label||'Not rated')+(la.taus!=null?' · '+la.taus+' TAUs':''))+
+        dr('📐','Transects',la.nt+' transect'+(la.nt===1?'':'s')+(la.tl?' · '+la.tl+' m total':''))+
+        (la.has_pdf?dr('📄','Source','<a href="/assessment/'+la.id+'/" target="_blank" rel="noopener">Thesis / report</a>'):'')+
+        (la.desc?'<div class="rt-dash-dr" style="display:block;"><span>📋 Description</span><div style="margin-top:.25rem;white-space:pre-wrap;">'+esc(la.desc)+'</div></div>':'')+
+        cpceTable(la.ov)+
+      '</div>';
+  }
+  el.innerHTML='<div class="rt-dash-bh"><div class="rt-dash-bn">'+esc(b.name)+'</div><div class="rt-dash-bmtag"><i class="fas fa-city"></i> '+esc(m.name)+', '+esc(m.province)+'</div></div>'+
     '<div class="rt-dash-dr"><span>🏝️ Latest coral cover</span><span class="rt-dash-badge" style="background:'+c+';color:#fff">'+(b.lcv!==null?b.lcv+'% ('+condText+')':'No data')+'</span></div>'+
     '<div class="rt-dash-dr"><span>📊 Mean cover (all years)</span><span><strong>'+avgCover+'%</strong></span></div>'+
     '<div class="rt-dash-dr"><span>🧪 Total assessments</span><span><strong>'+b.ac+'</strong> surveys</span></div>'+
-    '<div class="rt-dash-dr"><span>🐠 Coral life forms found</span><span><strong>'+spCount+'</strong> unique</span></div>'+
-    '<div class="rt-dash-dr"><span>📅 First assessment</span><span>'+dates[0]+'</span></div>'+
-    '<div class="rt-dash-dr"><span>🔄 Last assessment</span><span>'+dates[dates.length-1]+'</span></div>'+
+    '<div class="rt-dash-dr"><span>🐠 Coral life forms found</span><span><strong>'+spCount+'</strong> recorded</span></div>'+
+    '<div class="rt-dash-dr"><span>📅 First assessment</span><span>'+esc(dates[0])+'</span></div>'+
+    '<div class="rt-dash-dr"><span>🔄 Last assessment</span><span>'+esc(dates[dates.length-1])+'</span></div>'+
+    latestHtml+
     '<div class="rt-dash-ddh" onclick="this.nextElementSibling.classList.toggle(\'rt-dash-ddo\');this.querySelector(\'i\').classList.toggle(\'rt-dash-ddi\')"><span><i class="fas fa-list"></i> All Assessments ('+b.ac+')</span><i class="fas fa-chevron-down"></i></div>'+
     '<div class="rt-dash-ddc">'+
     '<div class="rt-dash-yf"><label><i class="fas fa-filter"></i> Year:</label><select id="brgyYearFilter" onchange="filterBrgyAssessments(this.value)"><option value="all">All Years</option>'+yearOpts+'</select><button class="rt-dash-yf-btn" onclick="document.getElementById(\'brgyYearFilter\').value=\'all\';filterBrgyAssessments(\'all\');">Clear</button></div>'+
@@ -1415,7 +1453,7 @@ function updHealth(ms){
   ms.forEach(function(m){m.b.forEach(function(b){if(b.lcv!==null)all.push({name:b.name+', '+m.name+', '+m.province,cover:b.lcv,mid:m.id,bid:b.id});});});
   var ex=all.filter(function(s){return s.cover>=65;}).sort(function(a,b){return b.cover-a.cover;}).slice(0,3);
   var po=all.filter(function(s){return s.cover<25;}).sort(function(a,b){return a.cover-b.cover;}).slice(0,3);
-  var eh='<strong>Top Excellent Sites:</strong><br>';if(!ex.length)eh+='<small>None found</small>';
+  var eh='<strong>Top Sites:</strong><br>';if(!ex.length)eh+='<small>None found</small>';
   ex.forEach(function(s){eh+='<span class="rt-dash-stag rt-dash-stag-e" onclick="window.ZB('+s.mid+','+s.bid+')">'+s.name+' ('+s.cover+'%)</span>';});
   document.getElementById('topExc').innerHTML=eh;
   var ph='<strong>Most Vulnerable Sites:</strong><br>';if(!po.length)ph+='<small>None found</small>';
@@ -1491,7 +1529,7 @@ var tourSteps=[
    mEl:'#mobileFilterToggle',mPos:'left',mText:'Tap the <b>filters button</b> to open search controls. Filter by <b>municipality</b>, <b>barangay</b>, <b>year</b>, or <b>health condition</b>.'},
   {el:'#dashMap',title:'Interactive Map',text:'The map shows <b>municipality markers</b> (teal circles with assessment counts). Click a marker, then hit <b>Zoom In</b> to see individual <b>barangay markers</b> colored by health.',pos:'right',
    mEl:'#dashMap',mPos:'top',mText:'The map shows <b>municipality markers</b> (teal circles). Tap one to zoom in and see <b>barangay markers</b> colored by health.'},
-   {el:'#btnTransects',title:'Transect Lines',text:'Toggle this button to show transect lines on the map. Lines are <b>colored by coral health</b> (green=excellent, blue=good, orange=fair, red=poor). <b>Solid</b> = shallow, <b>dashed</b> = deep. <b>Click a line</b> to see its avg cover percentage and coral life forms info.',pos:'bottom',
+   {el:'#btnTransects',title:'Transect Lines',text:'Toggle this button to show transect lines on the map. Lines are <b>colored by hard coral cover grade</b> (green=Category A, blue=Category B, orange=Category C, red=Category D). <b>Solid</b> = shallow, <b>dashed</b> = deep. <b>Click a line</b> to see its avg cover percentage and coral life forms info.',pos:'bottom',
    mEl:'#mobileFilterToggle',mPos:'left',mText:'Open the <b>filters panel</b> and tap <b>Transect Lines</b> to show colored lines on the map. <b>Solid</b> = shallow, <b>dashed</b> = deep.'},
    {el:'.rt-dash-sidecol',title:'Sidebar Panel',text:'The sidebar shows <b>barangay details</b> with stats, coral life forms count, year filter, and assessment history. Click a barangay marker to populate it. Click <b>View Assessment</b> for the full modal.',pos:'left',
    mEl:'#mobileSheetToggle',mPos:'left',mText:'Tap the <b>layers button</b> or a <b>barangay marker</b> to open the details panel. Swipe up for full details.'},

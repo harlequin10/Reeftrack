@@ -158,6 +158,10 @@
                     <span class="pd-info-label">Methodology</span>
                     <span class="pd-info-value">{{ assessment.get_methodology_display_name }}</span>
                 </div>
+                <div class="pd-info-item" style="grid-column: 1 / -1;">
+                    <span class="pd-info-label">Methodology Author</span>
+                    <span class="pd-info-value">{{ assessment.methodology_author|default:"—" }}</span>
+                </div>
                 <div class="pd-info-item">
                     <span class="pd-info-label">Uploaded By</span>
                     <div class="pd-user-cell">
@@ -234,6 +238,45 @@
         </div>
     </div>
 
+    <!-- Overall CPCe Results Summary -->
+    {% if overall_summary.major %}
+    <div class="pd-card">
+        <div class="pd-card-header">
+            <i class="fas fa-chart-pie"></i>
+            <h6>Overall CPCe Results Summary</h6>
+            <span style="margin-left:auto;font-weight:400;color:#64748b;font-size:0.8rem;">
+                {{ overall_summary.transect_count }} transect{{ overall_summary.transect_count|pluralize }} pooled{% if overall_summary.total_points %} · {{ overall_summary.total_points }} points{% endif %}
+            </span>
+        </div>
+        <div class="pd-card-body">
+            <div style="overflow-x:auto;">
+                <table class="pd-species-table">
+                    <thead>
+                        <tr>
+                            <th>CPCe Category</th>
+                            <th class="text-end">Total Points</th>
+                            <th class="text-end">Mean Cover %</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for m in overall_summary.major %}
+                        <tr>
+                            <td>{{ m.name }}</td>
+                            <td class="text-end">{{ m.points|default_if_none:"-" }}</td>
+                            <td class="text-end"><strong>{{ m.percent|floatformat:2 }}</strong></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="form-text mt-2">
+                <i class="fas fa-info-circle"></i>
+                Mean cover is averaged across all {{ overall_summary.transect_count }} transect{{ overall_summary.transect_count|pluralize }}; points are pooled totals.
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
     <!-- Thesis / Reference PDF -->
     {% if assessment.thesis_pdf %}
     <div class="pd-card">
@@ -305,10 +348,13 @@
             <div id="transectMap" class="pd-map-container"></div>
             <div class="pd-map-legend">
                 <div class="pd-map-legend-item">
-                    <span class="pd-map-legend-line" style="background:#0dcaf0;"></span> Shallow transect
+                    <span class="pd-map-legend-line" style="background:#06b6d4;"></span> Shallow
                 </div>
                 <div class="pd-map-legend-item">
-                    <span class="pd-map-legend-line" style="background:#0d6efd;"></span> Deep transect
+                    <span class="pd-map-legend-line" style="background:#2563eb;"></span> Deep
+                </div>
+                <div class="pd-map-legend-item">
+                    <span class="pd-map-legend-line" style="background:#6c757d;"></span> N/A
                 </div>
             </div>
         </div>
@@ -324,55 +370,36 @@
             </div>
             <div style="display:flex;gap:.35rem;flex-wrap:wrap;">
                 <button type="button" class="btn btn-sm btn-outline-info" data-transect-zoom="{{ t.transect_number }}"><i class="fas fa-map-marker-alt"></i> View on map</button>
-                {% if t.shallow_excel %}<span class="pd-excel-tag"><i class="fas fa-file-excel"></i> Shallow</span>{% endif %}
-                {% if t.deep_excel %}<span class="pd-excel-tag"><i class="fas fa-file-excel"></i> Deep</span>{% endif %}
-                {% with h=t.shallow_health %}
+                {% if t.excel %}<span class="pd-excel-tag"><i class="fas fa-file-excel"></i> CPCe</span>{% endif %}
+                {% with h=t.health %}
                 {% if h %}
                 <span class="pd-health-badge" style="background:{{ h.color }}15;color:{{ h.color }};border:1px solid {{ h.color }}40;">
                     <span style="width:6px;height:6px;border-radius:50%;background:{{ h.color }};"></span>
-                    Shallow: {{ h.label }} · {{ h.avg|floatformat:1 }}%
+                    {{ t.get_depth_display }}: HCC {{ h.label }} · {{ h.avg|floatformat:1 }}%
                 </span>
                 {% endif %}
                 {% endwith %}
-                {% with h=t.deep_health %}
-                {% if h %}
-                <span class="pd-health-badge" style="background:{{ h.color }}15;color:{{ h.color }};border:1px solid {{ h.color }}40;">
-                    <span style="width:6px;height:6px;border-radius:50%;background:{{ h.color }};"></span>
-                    Deep: {{ h.label }} · {{ h.avg|floatformat:1 }}%
+                {% with d=t.diversity %}
+                <span class="pd-health-badge" style="background:{{ d.color }}15;color:{{ d.color }};border:1px solid {{ d.color }}40;">
+                    <span style="width:6px;height:6px;border-radius:50%;background:{{ d.color }};"></span>
+                    Diversity {{ d.label }} · {{ d.taus }} TAUs
                 </span>
-                {% endif %}
                 {% endwith %}
             </div>
         </div>
         <div class="pd-transect-body">
             <div class="row g-3 mb-3">
-                <div class="col-md-6">
+                <div class="col-12">
                     <div class="pd-depth-card">
                         <div class="pd-depth-title">
-                            <h6 style="color:#0ea5e9;"><i class="fas fa-water"></i> Shallow</h6>
+                            <h6 style="color:#0ea5e9;"><i class="fas fa-water"></i> {{ t.get_depth_display }}</h6>
                         </div>
                         <div>
-                            <span class="pd-gps-tag"><i class="fas fa-map-pin"></i> Start: {{ t.shallow_start_lat|default:"-" }}, {{ t.shallow_start_lng|default:"-" }}</span>
-                            <span class="pd-gps-tag"><i class="fas fa-flag-checkered"></i> End: {{ t.shallow_end_lat|default:"-" }}, {{ t.shallow_end_lng|default:"-" }}</span><br>
-                            {% if t.shallow_length %}<span class="pd-gps-tag" style="background:#ecfeff;color:#0891b2;border-color:#a5f3fc;"><i class="fas fa-ruler"></i> {{ t.shallow_length }} m</span>{% endif %}
-                            {% if t.shallow_depth %}<span class="pd-gps-tag" style="background:#ecfeff;color:#0891b2;border-color:#a5f3fc;"><i class="fas fa-arrows-up-down"></i> Estimated Depth: {{ t.shallow_depth }} m</span>{% endif %}
-                            {% if not t.shallow_start_lat and not t.shallow_end_lat %}
-                            <span style="color:#94a3b8;">No coordinates</span>
-                            {% endif %}
-                        </div>
-                    </div>
-                </div>
-                <div class="col-md-6">
-                    <div class="pd-depth-card">
-                        <div class="pd-depth-title">
-                            <h6 style="color:#0d6efd;"><i class="fas fa-water"></i> Deep</h6>
-                        </div>
-                        <div>
-                            <span class="pd-gps-tag"><i class="fas fa-map-pin"></i> Start: {{ t.deep_start_lat|default:"-" }}, {{ t.deep_start_lng|default:"-" }}</span>
-                            <span class="pd-gps-tag"><i class="fas fa-flag-checkered"></i> End: {{ t.deep_end_lat|default:"-" }}, {{ t.deep_end_lng|default:"-" }}</span><br>
-                            {% if t.deep_length %}<span class="pd-gps-tag" style="background:#eff6ff;color:#2563eb;border-color:#bfdbfe;"><i class="fas fa-ruler"></i> {{ t.deep_length }} m</span>{% endif %}
-                            {% if t.deep_depth %}<span class="pd-gps-tag" style="background:#eff6ff;color:#2563eb;border-color:#bfdbfe;"><i class="fas fa-arrows-up-down"></i> Estimated Depth: {{ t.deep_depth }} m</span>{% endif %}
-                            {% if not t.deep_start_lat and not t.deep_end_lat %}
+                            <span class="pd-gps-tag"><i class="fas fa-map-pin"></i> Start: {{ t.start_lat|default:"-" }}, {{ t.start_lng|default:"-" }}</span>
+                            <span class="pd-gps-tag"><i class="fas fa-flag-checkered"></i> End: {{ t.end_lat|default:"-" }}, {{ t.end_lng|default:"-" }}</span><br>
+                            {% if t.length %}<span class="pd-gps-tag" style="background:#ecfeff;color:#0891b2;border-color:#a5f3fc;"><i class="fas fa-ruler"></i> {{ t.length }} m</span>{% endif %}
+                            {% if t.depth_m %}<span class="pd-gps-tag" style="background:#ecfeff;color:#0891b2;border-color:#a5f3fc;"><i class="fas fa-arrows-up-down"></i> Estimated Depth: {{ t.depth_m }} m</span>{% endif %}
+                            {% if not t.start_lat and not t.end_lat %}
                             <span style="color:#94a3b8;">No coordinates</span>
                             {% endif %}
                         </div>
@@ -380,28 +407,51 @@
                 </div>
             </div>
 
+            {% if t.summary.major %}
+            <div class="pd-depth-title" style="margin-top:1rem;margin-bottom:.75rem;">
+                <h6 style="color:#0f766e;"><i class="fas fa-chart-pie"></i> CPCe Results Summary{% if t.sheet_name %} <span style="font-weight:400;color:#64748b;font-size:.85em;">· sheet {{ t.sheet_name }}</span>{% endif %}{% if t.summary.total_points %} <span style="font-weight:400;color:#64748b;font-size:.85em;">({{ t.summary.total_points }} points)</span>{% endif %}</h6>
+            </div>
+            <div style="overflow-x:auto;">
+                <table class="pd-species-table">
+                    <thead>
+                        <tr>
+                            <th>CPCe Category</th>
+                            <th class="text-end">Points</th>
+                            <th class="text-end">Cover %</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for m in t.summary.major %}
+                        <tr>
+                            <td>{{ m.name }}</td>
+                            <td class="text-end">{{ m.points|default_if_none:"-" }}</td>
+                            <td class="text-end"><strong>{{ m.percent|floatformat:2 }}</strong></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% endif %}
+
             {% if has_species_records %}
             {% regroup t.species_data.all by depth as depth_groups %}
             {% for depth_group in depth_groups %}
             <div class="pd-depth-title" style="margin-top:1rem;margin-bottom:.75rem;">
-                <h6 style="{% if depth_group.grouper == 'shallow' %}color:#0ea5e9;{% else %}color:#0d6efd;{% endif %}">
+                <h6 style="{% if depth_group.grouper == 'shallow' %}color:#0ea5e9;{% elif depth_group.grouper == 'deep' %}color:#0d6efd;{% else %}color:#6c757d;{% endif %}">
                     <i class="fas fa-table"></i> {{ depth_group.grouper|title }} Coral Life Forms ({{ depth_group.list|length }})
                 </h6>
-                {% if depth_group.grouper == 'shallow' %}
-                {% with h=t.shallow_health %}
+                {% with h=t.health %}
                 <span class="pd-health-badge" style="background:{{ h.color }}15;color:{{ h.color }};border:1px solid {{ h.color }}40;">
                     <span style="width:6px;height:6px;border-radius:50%;background:{{ h.color }};"></span>
-                    {{ h.label }} · {{ h.avg|floatformat:1 }}%
+                    HCC {{ h.label }} · {{ h.avg|floatformat:1 }}%
                 </span>
                 {% endwith %}
-                {% else %}
-                {% with h=t.deep_health %}
-                <span class="pd-health-badge" style="background:{{ h.color }}15;color:{{ h.color }};border:1px solid {{ h.color }}40;">
-                    <span style="width:6px;height:6px;border-radius:50%;background:{{ h.color }};"></span>
-                    {{ h.label }} · {{ h.avg|floatformat:1 }}%
+                {% with d=t.diversity %}
+                <span class="pd-health-badge" style="background:{{ d.color }}15;color:{{ d.color }};border:1px solid {{ d.color }}40;">
+                    <span style="width:6px;height:6px;border-radius:50%;background:{{ d.color }};"></span>
+                    Diversity {{ d.label }} · {{ d.taus }} TAUs
                 </span>
                 {% endwith %}
-                {% endif %}
             </div>
             <div style="overflow-x:auto;">
                 <table class="pd-species-table">
@@ -409,7 +459,7 @@
                         <tr>
                             <th>#</th>
                             <th>Sub Category</th>
-                            <th>Major Category</th>
+                            <th>Family</th>
                             <th class="text-end">Cover %</th>
                         </tr>
                     </thead>
@@ -438,11 +488,12 @@
             <h6>Parsed Coral Life Forms from Excel Files</h6>
         </div>
         <div class="pd-card-body">
-            {% regroup parsed_species by depth as parsed_depth_groups %}
-            {% for depth_group in parsed_depth_groups %}
+            {% regroup parsed_species by transect_number as parsed_transect_groups %}
+            {% for transect_group in parsed_transect_groups %}
             <div class="pd-depth-title" style="{% if not forloop.first %}margin-top:1rem;{% endif %}margin-bottom:.75rem;">
-                <h6 style="{% if depth_group.grouper == 'Shallow' %}color:#0ea5e9;{% else %}color:#0d6efd;{% endif %}">
-                    <i class="fas fa-table"></i> {{ depth_group.grouper }} Coral Life Forms ({{ depth_group.list|length }})
+                <h6 style="color:#0d6efd;">
+                    <i class="fas fa-table"></i> Transect {{ transect_group.grouper }} Coral Life Forms ({{ transect_group.list|length }})
+                    <span class="pd-badge pd-badge-pending" style="margin-left:.4rem;">{{ transect_group.list.0.depth }}</span>
                 </h6>
             </div>
             <div style="overflow-x:auto;">
@@ -450,17 +501,15 @@
                     <thead>
                         <tr>
                             <th>#</th>
-                            <th>Transect</th>
                             <th>Sub Category</th>
-                            <th>Major Category</th>
+                            <th>Family</th>
                             <th class="text-end">Cover %</th>
                         </tr>
                     </thead>
                     <tbody>
-                        {% for sp in depth_group.list %}
+                        {% for sp in transect_group.list %}
                         <tr>
                             <td>{{ forloop.counter }}</td>
-                            <td>T{{ sp.transect_number }}</td>
                             <td>{{ sp.display_sub_category }}</td>
                             <td><span class="pd-contributor" style="margin:0;">{{ sp.display_major_category }}</span></td>
                             <td class="text-end"><strong>{{ sp.cover|floatformat:1 }}</strong></td>
@@ -525,18 +574,12 @@ document.addEventListener('DOMContentLoaded', function() {
         {% for t in transects %}
         {
             num: {{ t.transect_number }},
-            sLat: {{ t.shallow_start_lat|default:"null" }},
-            sLng: {{ t.shallow_start_lng|default:"null" }},
-            eLat: {{ t.shallow_end_lat|default:"null" }},
-            eLng: {{ t.shallow_end_lng|default:"null" }},
-            dSLat: {{ t.deep_start_lat|default:"null" }},
-            dSLng: {{ t.deep_start_lng|default:"null" }},
-            dELat: {{ t.deep_end_lat|default:"null" }},
-            dELng: {{ t.deep_end_lng|default:"null" }},
-            sLen: {{ t.shallow_length|default:"null" }},
-            dLen: {{ t.deep_length|default:"null" }},
-            sDepth: {{ t.shallow_depth|default:"null" }},
-            dDepth: {{ t.deep_depth|default:"null" }}
+            depth: '{{ t.depth }}',
+            sLat: {{ t.start_lat|default:"null" }},
+            sLng: {{ t.start_lng|default:"null" }},
+            eLat: {{ t.end_lat|default:"null" }},
+            eLng: {{ t.end_lng|default:"null" }},
+            len: {{ t.length|default:"null" }}
         }{% if not forloop.last %},{% endif %}
         {% endfor %}
     ];
@@ -577,30 +620,34 @@ document.addEventListener('DOMContentLoaded', function() {
         if (t.sLat && t.sLng && t.eLat && t.eLng) {
             pts.push([t.sLat, t.sLng], [t.eLat, t.eLng]);
         }
-        if (t.dSLat && t.dSLng && t.dELat && t.dELng) {
-            pts.push([t.dSLat, t.dSLng], [t.dELat, t.dELng]);
-        }
         var b = pts.length ? L.latLngBounds(pts) : null;
         if (b) {
             map.fitBounds(b, {padding: [70, 70], maxZoom: 18});
         }
     }
 
+    function depthColor(depth) {
+        if (depth === 'deep') return '#2563eb';
+        if (depth === 'na') return '#6c757d';
+        return '#06b6d4';
+    }
+
+    function depthLabel(depth) {
+        if (depth === 'deep') return 'Deep';
+        if (depth === 'na') return 'N/A';
+        return 'Shallow';
+    }
+
     var bounds = [];
     transectData.forEach(function(t) {
         if (t.sLat && t.sLng && t.eLat && t.eLng) {
-            var sLabel = 'Transect ' + t.num + ' — Shallow' + (t.sLen ? ' (' + t.sLen + ' m)' : '') + (t.sDepth ? ' — Depth: ' + t.sDepth + ' m' : '');
-            L.polyline([[t.sLat, t.sLng], [t.eLat, t.eLng]], {color: '#0dcaf0', weight: 4, opacity: 0.9}).addTo(map).bindPopup(sLabel).on('click', function(){ zoomToTransect(t); });
-            L.marker([t.sLat, t.sLng], {icon: makeIcon('#0dcaf0', 'S' + t.num)}).addTo(map).bindPopup('T' + t.num + ' Shallow Start').on('click', function(){ zoomToTransect(t); });
-            L.marker([t.eLat, t.eLng], {icon: makeIcon('#0dcaf0', 'E' + t.num)}).addTo(map).bindPopup('T' + t.num + ' Shallow End').on('click', function(){ zoomToTransect(t); });
+            var color = depthColor(t.depth);
+            var label = depthLabel(t.depth);
+            var popup = 'Transect ' + t.num + ' — ' + label + (t.len ? ' (' + t.len + ' m)' : '');
+            L.polyline([[t.sLat, t.sLng], [t.eLat, t.eLng]], {color: color, weight: 4, opacity: 0.9}).addTo(map).bindPopup(popup).on('click', function(){ zoomToTransect(t); });
+            L.marker([t.sLat, t.sLng], {icon: makeIcon(color, 'S' + t.num)}).addTo(map).bindPopup('T' + t.num + ' ' + label + ' Start').on('click', function(){ zoomToTransect(t); });
+            L.marker([t.eLat, t.eLng], {icon: makeIcon(color, 'E' + t.num)}).addTo(map).bindPopup('T' + t.num + ' ' + label + ' End').on('click', function(){ zoomToTransect(t); });
             bounds.push([t.sLat, t.sLng], [t.eLat, t.eLng]);
-        }
-        if (t.dSLat && t.dSLng && t.dELat && t.dELng) {
-            var dLabel = 'Transect ' + t.num + ' — Deep' + (t.dLen ? ' (' + t.dLen + ' m)' : '') + (t.dDepth ? ' — Depth: ' + t.dDepth + ' m' : '');
-            L.polyline([[t.dSLat, t.dSLng], [t.dELat, t.dELng]], {color: '#0d6efd', weight: 4, opacity: 0.9}).addTo(map).bindPopup(dLabel).on('click', function(){ zoomToTransect(t); });
-            L.marker([t.dSLat, t.dSLng], {icon: makeIcon('#0d6efd', 'S' + t.num)}).addTo(map).bindPopup('T' + t.num + ' Deep Start').on('click', function(){ zoomToTransect(t); });
-            L.marker([t.dELat, t.dELng], {icon: makeIcon('#0d6efd', 'E' + t.num)}).addTo(map).bindPopup('T' + t.num + ' Deep End').on('click', function(){ zoomToTransect(t); });
-            bounds.push([t.dSLat, t.dSLng], [t.dELat, t.dELng]);
         }
     });
 

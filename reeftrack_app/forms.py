@@ -60,6 +60,11 @@ class RegisterForm(OtherChoiceMixin, UserCreationForm):
     )
     affiliation_other = forms.CharField(required=False, widget=forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Specify your affiliation'}), label='Affiliation (other)')
     position_other = forms.CharField(required=False, widget=forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Specify your position'}), label='Position (other)')
+    trainer = forms.CharField(
+        required=False, max_length=200, label="Who's the trainer",
+        widget=forms.TextInput(attrs={'class': 'form-control', 'placeholder': "Name of your trainer", 'maxlength': '200'}),
+        help_text='Only applicable to contributors.'
+    )
 
     class Meta:
         model = User
@@ -107,6 +112,7 @@ class RegisterForm(OtherChoiceMixin, UserCreationForm):
             profile.suffix = self.cleaned_data.get('suffix', '')
             profile.affiliation = _resolve_other(self.cleaned_data.get('affiliation', ''), self.cleaned_data.get('affiliation_other', ''))
             profile.position = _resolve_other(self.cleaned_data.get('position', ''), self.cleaned_data.get('position_other', ''))
+            profile.trainer = (self.cleaned_data.get('trainer') or '').strip()
             profile.role = 'contributor'
             profile.status = 'pending'
             profile.save()
@@ -200,6 +206,10 @@ class AdminCreateUserForm(OtherChoiceMixin, forms.ModelForm):
     )
     affiliation_other = forms.CharField(required=False, widget=forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Specify your affiliation'}), label='Affiliation (other)')
     position_other = forms.CharField(required=False, widget=forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Specify your position'}), label='Position (other)')
+    trainer = forms.CharField(
+        required=False, max_length=200, label="Who's the trainer",
+        widget=forms.TextInput(attrs={'class': 'form-control', 'placeholder': "Name of your trainer", 'maxlength': '200'}),
+    )
 
     def __init__(self, *args, **kwargs):
         is_superuser = kwargs.pop('is_superuser', False)
@@ -257,6 +267,10 @@ class AdminCreateUserForm(OtherChoiceMixin, forms.ModelForm):
             profile.affiliation = _resolve_other(self.cleaned_data.get('affiliation', ''), self.cleaned_data.get('affiliation_other', ''))
             profile.position = _resolve_other(self.cleaned_data.get('position', ''), self.cleaned_data.get('position_other', ''))
             profile.role = self.cleaned_data['role']
+            profile.trainer = (
+                (self.cleaned_data.get('trainer') or '').strip()
+                if self.cleaned_data['role'] == 'contributor' else ''
+            )
             profile.status = 'approved'
             profile.save()
 
@@ -291,6 +305,10 @@ class CuratorCreateContributorForm(OtherChoiceMixin, forms.ModelForm):
     )
     affiliation_other = forms.CharField(required=False, widget=forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Specify your affiliation'}), label='Affiliation (other)')
     position_other = forms.CharField(required=False, widget=forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Specify your position'}), label='Position (other)')
+    trainer = forms.CharField(
+        required=False, max_length=200, label="Who's the trainer",
+        widget=forms.TextInput(attrs={'class': 'form-control', 'placeholder': "Name of your trainer", 'maxlength': '200'}),
+    )
 
     class Meta:
         model = User
@@ -342,6 +360,7 @@ class CuratorCreateContributorForm(OtherChoiceMixin, forms.ModelForm):
             profile.affiliation = _resolve_other(self.cleaned_data.get('affiliation', ''), self.cleaned_data.get('affiliation_other', ''))
             profile.position = _resolve_other(self.cleaned_data.get('position', ''), self.cleaned_data.get('position_other', ''))
             profile.role = 'contributor'
+            profile.trainer = (self.cleaned_data.get('trainer') or '').strip()
             profile.status = 'approved'
             profile.approved_by = None
             profile.save()
@@ -367,6 +386,10 @@ class UserProfileForm(OtherChoiceMixin, forms.ModelForm):
     )
     affiliation_other = forms.CharField(required=False, widget=forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Specify your affiliation'}), label='Affiliation (other)')
     position_other = forms.CharField(required=False, widget=forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Specify your position'}), label='Position (other)')
+    trainer = forms.CharField(
+        required=False, max_length=200, label="Who's the trainer",
+        widget=forms.TextInput(attrs={'class': 'form-control', 'placeholder': "Name of your trainer", 'maxlength': '200'}),
+    )
     bio = forms.CharField(widget=forms.Textarea(attrs={'class': 'form-control', 'rows': 4}), required=False)
     profile_picture = forms.ImageField(required=False, widget=forms.ClearableFileInput(attrs={'class': 'form-control'}))
 
@@ -392,6 +415,7 @@ class UserProfileForm(OtherChoiceMixin, forms.ModelForm):
             elif position:
                 self.fields['position'].initial = 'other'
                 self.fields['position_other'].initial = position
+            self.fields['trainer'].initial = self.instance.profile.trainer
             self.fields['profile_picture'].initial = self.instance.profile.profile_picture
 
     def clean_email(self):
@@ -424,6 +448,8 @@ class UserProfileForm(OtherChoiceMixin, forms.ModelForm):
                 user.profile.suffix = self.cleaned_data.get('suffix', '')
                 user.profile.affiliation = _resolve_other(self.cleaned_data.get('affiliation', ''), self.cleaned_data.get('affiliation_other', ''))
                 user.profile.position = _resolve_other(self.cleaned_data.get('position', ''), self.cleaned_data.get('position_other', ''))
+                if user.profile.role == 'contributor':
+                    user.profile.trainer = (self.cleaned_data.get('trainer') or '').strip()
                 profile_picture = self.cleaned_data.get('profile_picture')
                 if profile_picture:
                     user.profile.profile_picture = profile_picture

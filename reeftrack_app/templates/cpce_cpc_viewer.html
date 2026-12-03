@@ -1,0 +1,121 @@
+{% extends 'contributor/base_contributor.html' %}
+{% block title %}CPCe .cpc Viewer - ReefTrack{% endblock %}
+{% block content %}
+<style>
+.cpc-viewer { max-width: 1100px; margin: 1rem auto; }
+.cpc-viewer svg { width: 100%; height: auto; background: #0f172a; border-radius: 8px; }
+.cpc-viewer circle { fill: #facc15; stroke: #dc2626; stroke-width: 8; vector-effect: non-scaling-stroke; }
+.cpc-viewer text { fill: #fff; font-size: 500px; font-weight: 700; paint-order: stroke; stroke: #000; stroke-width: 10; vector-effect: non-scaling-stroke; }
+.cpc-viewer .cpc-cross { stroke: #dc2626; stroke-width: 10; vector-effect: non-scaling-stroke; stroke-linecap: round; }
+.cpc-viewer .cpc-label { fill: #fff; font-size: 500px; font-weight: 700; paint-order: stroke; stroke: #000; stroke-width: 10; vector-effect: non-scaling-stroke; pointer-events: none; }
+.cpc-viewer .cpc-marker { cursor: pointer; }
+.cpc-viewer .cpc-marker:hover .cpc-cross { stroke: #facc15; stroke-width: 14; }
+.cpc-viewer .cpc-marker.selected .cpc-cross { stroke: #22c55e; stroke-width: 14; }
+.cpc-viewer .cpc-hit { fill: transparent; }
+.cpc-viewer svg.cpc-focus-one .cpc-marker { opacity: .25; transition: opacity .12s ease; }
+.cpc-viewer svg.cpc-focus-one .cpc-marker:hover { opacity: 1; }
+.cpc-viewer svg.cpc-focus-one .cpc-marker.selected { opacity: 1; }
+.cpc-viewer .cpc-marker { transition: opacity .12s ease; }
+.cpc-ann-row.selected { background: #dcfce7; }
+.cpc-selection { font-size: .85rem; margin: .4rem 0; padding: .4rem .6rem; background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 8px; }
+.cpc-marker-list { max-height: 180px; overflow: auto; font-size: .78rem; }
+.cpc-marker-list li { cursor: pointer; }
+.cpc-marker-list li:hover { background: #ecfeff; }
+.cpc-marker-list li.selected { background: #dcfce7; font-weight: 700; }
+.cpc-meta { font-size: .85rem; }
+.cpc-meta table { width: 100%; border-collapse: collapse; }
+.cpc-meta th, .cpc-meta td { border-bottom: 1px solid #e5e7eb; padding: .3rem .5rem; text-align: left; }
+</style>
+<div class="cpc-viewer card shadow-sm">
+    <div class="card-header bg-success text-white">
+        <h5 class="mb-0"><i class="fas fa-image"></i> CPCe `.cpc` Viewer — {{ name }}</h5>
+    </div>
+    <div class="card-body">
+        <div class="mb-2">
+            <strong>Referenced image:</strong> {{ data.image_name|default:"(none)" }}
+            {% if data.image_path %}<br><small class="text-muted">Original CPCe path: {{ data.image_path }}</small>{% endif %}
+            {% if image_url %}<br><small class="text-success">Original image uploaded — shown below with CPCe point overlay.</small>
+            {% else %}<br><small class="text-warning">Original image not uploaded; showing CPCe point overlay on blank canvas + raw text.</small>{% endif %}
+            <br><small>Points: <strong>{{ data.point_count }}</strong> · Scaled canvas {{ data.scaled_width }}×{{ data.scaled_height }}{% if data.image_width %} · Original {{ data.image_width }}×{{ data.image_height }}{% endif %}</small>
+            &middot; <a href="{{ raw_url }}" target="_blank" rel="noopener">Raw .cpc</a>
+        </div>
+
+        <svg id="cpcSvg" viewBox="0 0 {{ data.scaled_width }} {{ data.scaled_height }}" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+            {% if image_url %}
+            <image href="{{ image_url }}" xlink:href="{{ image_url }}" x="0" y="0" width="{{ data.scaled_width }}" height="{{ data.scaled_height }}" preserveAspectRatio="none"/>
+            {% endif %}
+            {% for p in data.points %}
+            <g class="cpc-marker" data-label="{{ p.label|default:p.i }}" data-name="{{ p.name }}" data-i="{{ p.i }}" tabindex="0" role="button" aria-label="Marker {{ p.label|default:p.i }}{% if p.name %} {{ p.name }}{% endif %}">
+                <line class="cpc-cross" x1="{{ p.x }}" y1="{{ p.y|add:-450 }}" x2="{{ p.x }}" y2="{{ p.y|add:450 }}"/>
+                <line class="cpc-cross" x1="{{ p.x|add:-450 }}" y1="{{ p.y }}" x2="{{ p.x|add:450 }}" y2="{{ p.y }}"/>
+                <rect class="cpc-hit" x="{{ p.x|add:-750 }}" y="{{ p.y|add:-750 }}" width="1500" height="1500"/>
+                <text class="cpc-label" x="{{ p.x }}" y="{{ p.y }}">{{ p.label|default:p.i }}{% if p.name %}:{{ p.name }}{% endif %}</text>
+            </g>
+            {% endfor %}
+        </svg>
+        <div class="cpc-selection" id="cpcSelection">Click a <strong>+</strong> marker to isolate it; it stays clickable even when markers overlap.</div>
+
+        <div class="cpc-meta mt-3">
+            <h6>CPCe annotations</h6>
+            <table>
+                <thead><tr><th>Label</th><th>Code / Family</th><th>Notes</th><th>Extra</th></tr></thead>
+                <tbody>
+                {% for a in data.annotations %}
+                    <tr class="cpc-ann-row" data-label="{{ a.label }}"><td>{{ a.label }}</td><td>{{ a.name }}</td><td>{{ a.notes }}</td><td>{{ a.extra }}</td></tr>
+                {% empty %}
+                    <tr><td colspan="4" class="text-muted">No annotations</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <details class="mt-3"><summary>Raw `.cpc`</summary><pre class="small bg-light p-2" style="max-height:240px;overflow:auto;white-space:pre-wrap;">{{ data.raw }}</pre></details>
+    </div>
+</div>
+<script>
+(function () {
+    var svg = document.getElementById('cpcSvg');
+    var selBox = document.getElementById('cpcSelection');
+    if (!svg) return;
+
+    function selectMarker(el) {
+        Array.prototype.forEach.call(svg.querySelectorAll('.cpc-marker.selected'), function (m) { m.classList.remove('selected'); });
+        el.classList.add('selected');
+        // bring to front so a clicked marker isn't hidden under neighbours
+        if (el.parentNode) el.parentNode.appendChild(el);
+        svg.classList.add('cpc-focus-one');
+        var label = el.getAttribute('data-label') || el.getAttribute('data-i') || '';
+        var name = el.getAttribute('data-name') || '';
+        if (selBox) selBox.innerHTML = 'Marker <strong>' + label + '</strong>' + (name ? ' &middot; ' + name : '');
+        // highlight matching annotation row
+        Array.prototype.forEach.call(document.querySelectorAll('.cpc-ann-row'), function (row) { row.classList.remove('selected'); });
+        var row = document.querySelector('.cpc-ann-row[data-label="' + label.replace(/"/g, '') + '"]');
+        if (row) row.classList.add('selected');
+    }
+
+    svg.addEventListener('click', function (e) {
+        var m = e.target.closest('.cpc-marker');
+        if (m) { e.stopPropagation(); selectMarker(m); }
+    });
+    // Hover dims the other markers slightly so overlaps are visible.
+    Array.prototype.forEach.call(svg.querySelectorAll('.cpc-marker'), function (m) {
+        m.addEventListener('mouseenter', function () { svg.classList.add('cpc-focus-one'); });
+        m.addEventListener('mouseleave', function () { if (!svg.querySelector('.cpc-marker.selected')) svg.classList.remove('cpc-focus-one'); });
+        m.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectMarker(m); } });
+    });
+    svg.addEventListener('click', function (e) {
+        if (!e.target.closest('.cpc-marker')) { 
+            Array.prototype.forEach.call(svg.querySelectorAll('.cpc-marker.selected'), function (m) { m.classList.remove('selected'); });
+            svg.classList.remove('cpc-focus-one');
+        }
+    });
+    // Clicking anywhere outside a marker restores full opacity.
+    document.addEventListener('click', function (e) {
+        if (e.target.closest('.cpc-marker')) return;
+        Array.prototype.forEach.call(svg.querySelectorAll('.cpc-marker.selected'), function (m) { m.classList.remove('selected'); });
+        Array.prototype.forEach.call(document.querySelectorAll('.cpc-ann-row.selected'), function (row) { row.classList.remove('selected'); });
+        svg.classList.remove('cpc-focus-one');
+    });
+})();
+</script>
+{% endblock %}

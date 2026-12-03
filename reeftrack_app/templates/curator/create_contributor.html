@@ -181,6 +181,16 @@
 
                         <div class="cc-divider"></div>
 
+                        <!-- Trainer (contributors only) -->
+                        <div class="cc-form-group">
+                            <label>Who's the trainer</label>
+                            {{ form.trainer }}
+                            {% if form.trainer.errors %}
+                                <div class="field-errors">{{ form.trainer.errors }}</div>
+                            {% endif %}
+                            <div class="field-help">Only applicable to contributors. Leave blank if none.</div>
+                        </div>
+
                         <!-- Live preview -->
                         <div class="cc-preview" id="preview">
                             <div class="cc-preview-avatar" id="previewAvatar">--</div>

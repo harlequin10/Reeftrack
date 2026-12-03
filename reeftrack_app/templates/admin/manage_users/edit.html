@@ -226,6 +226,16 @@
                             </div>
                         </div>
 
+                        {% if edit_user.profile.role == 'contributor' %}
+                        <!-- Trainer (contributors only) -->
+                        <div class="ae-form-group" id="trainerWrap">
+                            <label>Who's the trainer</label>
+                            <input type="text" name="trainer" id="trainer" class="form-control" maxlength="200"
+                                   value="{{ edit_user.profile.trainer|default:'' }}" placeholder="Name of your trainer">
+                            <div class="ae-field-help"><i class="fas fa-info-circle"></i> Only applicable to contributors.</div>
+                        </div>
+                        {% endif %}
+
                         <!-- Role & Status -->
                         <div style="display:grid;grid-template-columns:1fr 1fr;gap:.75rem;">
                             <div class="ae-form-group">
@@ -428,5 +438,21 @@ document.getElementById('editForm').addEventListener('submit', function(e) {
     btn.disabled = true;
     btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Updating...';
 });
+</script>
+<script>
+// Trainer applies only to contributors.
+(function () {
+    var roleSel = document.getElementById('role');
+    var wrap = document.getElementById('trainerWrap');
+    if (!roleSel || !wrap) return;
+    function sync() {
+        var isContributor = roleSel.value === 'contributor';
+        wrap.style.display = isContributor ? '' : 'none';
+        var input = wrap.querySelector('input');
+        if (!isContributor && input) input.value = '';
+    }
+    roleSel.addEventListener('change', sync);
+    sync();
+})();
 </script>
 {% endblock %}

@@ -204,6 +204,13 @@
                             </div>
                         </div>
 
+                        <!-- Who's the trainer (contributors only) -->
+                        <div class="ec-form-group">
+                            <label>Who's the trainer</label>
+                            <input type="text" name="trainer" class="form-control" maxlength="200"
+                                   value="{{ edit_user.profile.trainer|default:'' }}" placeholder="Name of your trainer">
+                        </div>
+
                         <!-- Status -->
                         <div class="ec-form-group">
                             <label>Status <span class="req">*</span></label>

@@ -86,6 +86,18 @@
                                 {% endif %}
                             </p>
                         </div>
+                        {% if user.profile.role == 'contributor' %}
+                        <div class="mb-3">
+                            <label class="fw-bold">Who's the trainer</label>
+                            <p class="form-control-plaintext">
+                                {% if user.profile.trainer %}
+                                    {{ user.profile.trainer }}
+                                {% else %}
+                                    <span class="text-muted">Not provided</span>
+                                {% endif %}
+                            </p>
+                        </div>
+                        {% endif %}
                         <div class="mb-3">
                             <label class="fw-bold">Account Created</label>
                             <p class="form-control-plaintext">{{ user.date_joined|date:"F d, Y H:i" }}</p>

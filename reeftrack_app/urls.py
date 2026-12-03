@@ -43,7 +43,13 @@ urlpatterns = [
     
     # ==================== ASSESSMENT URLs ====================
     path('assessment/upload/', views.upload_assessment, name='upload_assessment'),
+    path('assessment/cpce-sheets/', views.cpce_sheets, name='cpce_sheets'),
     path('assessment/add-transect/', views.add_transect, name='add_transect'),
+    path('assessment/cpce-cpc/<int:pk>/', views.transect_cpce_cpc_view, name='transect_cpce_cpc_view'),
+    path('assessment/cpce-cpc/<int:pk>/view/', views.transect_cpce_cpc_preview, name='transect_cpce_cpc_preview'),
+    path('assessment/pending-cpce-cpc/<int:transect_idx>/<int:file_idx>/', views.pending_cpce_cpc_view, name='pending_cpce_cpc_view'),
+    path('assessment/pending-cpce-cpc/<int:transect_idx>/<int:file_idx>/view/', views.pending_cpce_cpc_preview, name='pending_cpce_cpc_preview'),
+    path('assessment/pending-cpce-image/<int:transect_idx>/<int:file_idx>/', views.pending_cpce_image_view, name='pending_cpce_image_view'),
     path('assessment/confirm-duplicate/', views.confirm_duplicate, name='confirm_duplicate'),
     path('assessment/preview/', views.preview_assessment, name='preview_assessment'),
     path('assessment/confirm/', views.confirm_assessment, name='confirm_assessment'),
@@ -51,6 +57,9 @@ urlpatterns = [
     path('assessment/<int:assessment_id>/detail/', views.contributor_assessment_detail, name='contributor_assessment_detail'),
     path('assessment/<int:assessment_id>/edit/', views.edit_assessment, name='edit_assessment'),
     path('assessment/<int:assessment_id>/edit/confirm/', views.edit_confirm, name='edit_confirm'),
+    path('assessment/<int:assessment_id>/edit/cpce/<str:block_key>/<int:file_idx>/preview/', views.edit_cpce_cpc_preview, name='edit_cpce_cpc_preview'),
+    path('assessment/<int:assessment_id>/edit/cpce/<str:block_key>/<int:file_idx>/raw/', views.edit_cpce_cpc_raw, name='edit_cpce_cpc_raw'),
+    path('assessment/<int:assessment_id>/edit/cpce/<str:block_key>/<int:file_idx>/image/', views.edit_cpce_cpc_image, name='edit_cpce_cpc_image'),
     path('assessment/<int:assessment_id>/delete/', views.delete_assessment, name='delete_assessment'),
     path('api/transect-suggestions/', views.get_transect_suggestions, name='transect_suggestions'),
     path('api/check-reference-match/', views.check_reference_match, name='check_reference_match'),

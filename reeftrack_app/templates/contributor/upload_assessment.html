@@ -40,12 +40,12 @@
                     <!-- Assessment Info -->
                     <h6 class="mb-3"><i class="fas fa-info-circle text-success"></i> Assessment Info</h6>
                     <div class="row g-3 mb-4">
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="form-label fw-bold">Assessment Date *</label>
                             <input type="date" class="form-control" name="assessment_date" id="assessment_date" max="" onfocus="this.showPicker()" onkeydown="return false" style="cursor:pointer;" value="{{ pending.assessment_date|default:'' }}">
                             <script>document.getElementById('assessment_date').max = new Date().toISOString().split('T')[0];</script>
                         </div>
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="form-label fw-bold">Methodology</label>
                             <select class="form-select" name="methodology" id="methodology_select">
                                 {% for val, label in methodology_choices %}
@@ -57,10 +57,27 @@
                                 <option value="other" {% if pending.is_custom_methodology %}selected{% endif %}>Other</option>
                             </select>
                             <input type="text" class="form-control mt-2" name="methodology_other" id="methodology_other"
-                                   placeholder="Specify methodology..." style="{% if not pending.is_custom_methodology %}display:none;{% endif %}" maxlength="100" value="{% if pending.is_custom_methodology %}{{ pending.methodology }}{% endif %}">
+                                   placeholder="e.g. Photo-Quadrat Survey" style="{% if not pending.is_custom_methodology %}display:none;{% endif %}" maxlength="100" value="{% if pending.is_custom_methodology %}{{ pending.methodology }}{% endif %}">
+                            <div class="form-text">Pick a method (e.g. Photo-Quadrat Survey) or choose Other and name it.</div>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold">Methodology Author</label>
+                            <select class="form-select" name="methodology_author" id="methodology_author_select">
+                                <option value="">-- Select Author --</option>
+                                {% for ma in methodology_authors %}
+                                <option value="{{ ma.name }}" {% if pending.methodology_author == ma.name %}selected{% endif %}>{{ ma.name }}</option>
+                                {% endfor %}
+                                <option value="other" {% if pending.is_custom_methodology_author %}selected{% endif %}>Other</option>
+                            </select>
+                            <input type="text" class="form-control mt-2" name="methodology_author_other" id="methodology_author_other"
+                                   placeholder="e.g. Licuanan et al. 2020" style="{% if not pending.is_custom_methodology_author %}display:none;{% endif %}" maxlength="150" value="{% if pending.is_custom_methodology_author %}{{ pending.methodology_author }}{% endif %}">
+                            <div class="form-text">Only authors from approved assessments are listed. Choose Other to add a new author.</div>
                             <script>
                                 document.getElementById('methodology_select').addEventListener('change', function() {
                                     document.getElementById('methodology_other').style.display = this.value === 'other' ? 'block' : 'none';
+                                });
+                                document.getElementById('methodology_author_select').addEventListener('change', function() {
+                                    document.getElementById('methodology_author_other').style.display = this.value === 'other' ? 'block' : 'none';
                                 });
                             </script>
                         </div>

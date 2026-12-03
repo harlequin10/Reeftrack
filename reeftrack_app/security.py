@@ -26,7 +26,7 @@ class ContentSecurityPolicyMiddleware:
                 "font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com; "
                 "img-src 'self' data: blob: https://unpkg.com https://server.arcgisonline.com; "
                 "connect-src 'self' ws: wss: https://server.arcgisonline.com; "
-                "frame-ancestors 'none'; "
+                "frame-ancestors 'self'; "
                 "base-uri 'self'; "
                 "form-action 'self'"
             )

@@ -199,6 +199,18 @@
 
                         <div class="au-divider"></div>
 
+                        <!-- Trainer (contributors only), shown before role selection -->
+                        <div class="au-form-group" id="trainerWrap" style="display:none;">
+                            <label>Who's the trainer</label>
+                            {{ form.trainer }}
+                            {% if form.trainer.errors %}
+                                <div class="field-errors">{{ form.trainer.errors }}</div>
+                            {% endif %}
+                            <div class="field-help">Only applicable to contributors. Leave blank if none.</div>
+                        </div>
+
+                        <div class="au-divider"></div>
+
                         <!-- Role -->
                         <div class="au-form-group">
                             <label>Role <span class="req">*</span></label>
@@ -268,6 +280,19 @@ function selectRole(role) {
     document.querySelectorAll('.au-role-card').forEach(function(c) { c.classList.remove('active'); });
     document.getElementById('role-' + role).classList.add('active');
     document.getElementById('roleInput').value = role;
+    syncTrainerVisibility();
+}
+
+function syncTrainerVisibility() {
+    var wrap = document.getElementById('trainerWrap');
+    var input = document.getElementById('roleInput');
+    if (!wrap || !input) return;
+    var isContributor = input.value === 'contributor';
+    wrap.style.display = isContributor ? 'block' : 'none';
+    if (!isContributor) {
+        var field = wrap.querySelector('input');
+        if (field) field.value = '';
+    }
 }
 
 function setupSpecifyOther(selectId, wrapId, specifyValues) {
@@ -312,6 +337,7 @@ document.addEventListener('DOMContentLoaded', function() {
         var el = document.getElementById('role-' + defaultRole);
         if (el) el.classList.add('active');
     }
+    syncTrainerVisibility();
 });
 
 // Submit loading state
