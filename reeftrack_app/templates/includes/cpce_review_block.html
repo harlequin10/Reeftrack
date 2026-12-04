@@ -1,3 +1,4 @@
+{% load geo_tags %}
 {% comment %}
 Per-transect CPCe review block for the approval screens.
 Expects: transect (with review_* attributes attached in the view), idx (unique counter).
@@ -14,14 +15,9 @@ Expects: transect (with review_* attributes attached in the view), idx (unique c
             <span class="badge {% if transect.cpc_files_exact %}bg-success{% else %}bg-danger{% endif %}">
                 <i class="fas fa-file-alt"></i> {{ transect.cpc_file_count }}/50 .cpc
             </span>
-            <span class="badge bg-secondary"><i class="fas fa-circle-dot"></i> {{ transect.cpc_points_total }} points</span>
-            {% if transect.cpc_excel_total is not None %}
-                {% if transect.cpc_points_match %}
-                <span class="badge bg-success"><i class="fas fa-check"></i> Excel total matches ({{ transect.cpc_excel_total }})</span>
-                {% else %}
-                <span class="badge bg-danger"><i class="fas fa-triangle-exclamation"></i> Excel total {{ transect.cpc_excel_total }} — mismatch</span>
-                {% endif %}
-            {% endif %}
+            <span class="badge bg-secondary"><i class="fas fa-circle-dot"></i>
+                {% if transect.summary.major %}{{ transect.cpc_points_total }} - {{ transect.summary|twb_points }} TWB = {{ transect.summary|net_points }} points{% else %}{{ transect.cpc_points_total }} points{% endif %}
+            </span>
             <span class="badge {% if transect.cpc_images_total == transect.cpc_file_count and transect.cpc_file_count %}bg-success{% else %}bg-warning text-dark{% endif %}">
                 <i class="fas fa-image"></i> {{ transect.cpc_images_total }}/{{ transect.cpc_file_count }} original images
             </span>
@@ -80,7 +76,7 @@ Expects: transect (with review_* attributes attached in the view), idx (unique c
             <div style="font-weight:600;font-size:0.84rem;color:#0f766e;padding:0.4rem 0.7rem;background:#f0fdfa;border-bottom:1px solid #e2e8f0;">
                 <i class="fas fa-chart-pie"></i> CPCe Results Summary
                 {% if transect.sheet_name %}<span style="font-weight:400;color:#64748b;font-size:0.92em;">· sheet {{ transect.sheet_name }}</span>{% endif %}
-                {% if transect.summary.total_points %}<span style="font-weight:400;color:#64748b;font-size:0.92em;">({{ transect.summary.total_points }} points)</span>{% endif %}
+                {% if transect.summary.total_points %}<span style="font-weight:400;color:#64748b;font-size:0.92em;">({{ transect.summary.total_points }} - {{ transect.summary|twb_points }} TWB = {{ transect.summary|net_points }} points)</span>{% endif %}
             </div>
             <div style="overflow-x:auto;">
                 <table class="dam-species-table" style="font-size:0.8rem;">
@@ -112,7 +108,7 @@ Expects: transect (with review_* attributes attached in the view), idx (unique c
                 <thead>
                     <tr>
                         <th>#</th>
-                        <th>Sub Category</th>
+                        <th>Tau</th>
                         <th>Family</th>
                         <th class="text-end">Cover %</th>
                     </tr>

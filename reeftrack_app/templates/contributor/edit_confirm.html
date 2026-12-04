@@ -1,4 +1,5 @@
 {% extends base_template %}
+{% load geo_tags %}
 {% load static %}
 
 {% block title %}Review Changes - ReefTrack{% endblock %}
@@ -141,7 +142,7 @@
                     <div class="col-6 col-md-3">
                         <div class="rt-stat">
                             <div class="rt-stat-value">{{ species_count }}</div>
-                            <div class="rt-stat-label">Unique sub categories</div>
+                            <div class="rt-stat-label">Unique tau</div>
                         </div>
                     </div>
                 </div>
@@ -236,7 +237,7 @@
             <div class="card-header bg-primary text-white d-flex justify-content-between flex-wrap gap-2">
                 <h6 class="mb-0"><i class="fas fa-ruler-horizontal"></i> Transect {{ block.transect_number }}</h6>
                 <div class="d-flex gap-2 align-items-center flex-wrap">
-                    <small>{{ block.species|length }} hard coral sub categories</small>
+                    <small>{{ block.species|length }} hard coral tau</small>
                     {% if block.remove %}
                         <span class="rt-removed-badge"><i class="fas fa-trash me-1"></i> Transect will be removed</span>
                     {% elif block.existing and not block.stash_path and not block.cpce_replaced %}
@@ -318,7 +319,7 @@
                 <!-- CPCe RESULTS SUMMARY CHART -->
                 {% if block.summary.major %}
                 <h6 class="text-secondary mt-3">
-                    <i class="fas fa-chart-pie"></i> CPCe Results Summary{% if block.sheet_name %} <span class="text-muted fw-normal" style="font-size:0.8em;">&middot; sheet {{ block.sheet_name }}</span>{% endif %}{% if block.summary.total_points %} <span class="text-muted fw-normal" style="font-size:0.8em;">({{ block.summary.total_points }} points)</span>{% endif %}
+                    <i class="fas fa-chart-pie"></i> CPCe Results Summary{% if block.sheet_name %} <span class="text-muted fw-normal" style="font-size:0.8em;">&middot; sheet {{ block.sheet_name }}</span>{% endif %}{% if block.summary.total_points %} <span class="text-muted fw-normal" style="font-size:0.8em;">({{ block.summary.total_points }} - {{ block.summary|twb_points }} TWB = {{ block.summary|net_points }} points)</span>{% endif %}
                 </h6>
                 <div class="table-responsive">
                     <table class="table table-sm table-hover mb-3">
@@ -343,14 +344,14 @@
                 {% endif %}
 
                 <!-- Species Table -->
-                <h6 class="text-info mt-3"><i class="fas fa-table"></i> Hard Coral Sub Categories <span class="badge bg-secondary">{{ block.species|length }}</span></h6>
+                <h6 class="text-info mt-3"><i class="fas fa-table"></i> Hard Coral Tau <span class="badge bg-secondary">{{ block.species|length }}</span></h6>
                 {% if block.species %}
                 <div class="table-responsive">
                     <table class="table table-sm table-hover">
                         <thead class="table-light">
                             <tr>
                                 <th>#</th>
-                                <th>Sub Category</th>
+                                <th>Tau</th>
                                 <th>Family</th>
                                 <th class="text-end">Cover %</th>
                             </tr>
@@ -368,7 +369,7 @@
                     </table>
                 </div>
                 {% else %}
-                <p class="text-muted text-center py-2 mb-0">No hard coral sub categories found in this sheet.</p>
+                <p class="text-muted text-center py-2 mb-0">No hard coral tau found in this sheet.</p>
                 {% endif %}
                 {% endif %}
             </div>

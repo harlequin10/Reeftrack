@@ -1,4 +1,5 @@
 {% extends base_template %}
+{% load geo_tags %}
 {% load static %}
 
 {% block title %}Preview Assessment - ReefTrack{% endblock %}
@@ -100,7 +101,7 @@
                                 <div class="col-6 col-md-3">
                                     <div class="rt-stat">
                                         <div class="rt-stat-value">{{ species_validation|length }}</div>
-                                        <div class="rt-stat-label">Unique sub categories</div>
+                                        <div class="rt-stat-label">Unique tau</div>
                                     </div>
                                 </div>
                                 <div class="col-12 col-md-6">
@@ -118,7 +119,7 @@
                                     <div class="rt-health-box mt-2" style="border-color:{{ overall_diversity.color }};">
                                         <div>
                                             <div class="rt-stat-label">Overall coral diversity</div>
-                                            <div class="rt-health-cover" style="color:{{ overall_diversity.color }};">{{ overall_taus }} <span style="font-size:.6em;font-weight:600;">TAUs</span></div>
+                                            <div class="rt-health-cover" style="color:{{ overall_diversity.color }};">{{ overall_taus }} <span style="font-size:.6em;font-weight:600;">tau</span></div>
                                         </div>
                                         <div class="rt-health-badge" style="background:{{ overall_diversity.color }}15;color:{{ overall_diversity.color }};border:1px solid {{ overall_diversity.color }}40;">
                                             <span class="rt-health-dot" style="background:{{ overall_diversity.color }};"></span>
@@ -132,7 +133,7 @@
                                 <i class="fas fa-info-circle"></i>
                                 Graded separately with the <strong>Licuanan et al. (2020)</strong> scale &mdash;
                                 hard coral cover: A &gt;44%, B &gt;33&ndash;44%, C &gt;22&ndash;33%, D 0&ndash;22%;
-                                coral diversity (TAUs): A &gt;26, B &gt;22&ndash;26, C &gt;18&ndash;22, D 0&ndash;18.
+                                coral diversity (tau): A &gt;26, B &gt;22&ndash;26, C &gt;18&ndash;22, D 0&ndash;18.
                                 Only hard coral is counted; algae, abiotic and other-biota rows are shown in the
                                 summary chart but never scored.
                             </div>
@@ -180,21 +181,21 @@
                     <div class="card mb-4 {% if has_new_species %}border-warning{% else %}border-success{% endif %}">
                         <div class="card-header {% if has_new_species %}bg-warning text-dark{% else %}bg-success text-white{% endif %} d-flex justify-content-between">
                             <h6 class="mb-0">
-                                <i class="fas fa-microscope"></i> Sub Category Validation
+                                <i class="fas fa-microscope"></i> Tau Validation
                             </h6>
-                            <span class="badge bg-light text-dark">{{ species_validation|length }} unique sub categories</span>
+                            <span class="badge bg-light text-dark">{{ species_validation|length }} unique tau</span>
                         </div>
                         <div class="card-body">
                             {% if has_new_species %}
                             <div class="alert alert-warning">
                                 <i class="fas fa-exclamation-triangle me-1"></i>
-                                <strong>New or unrecognized sub categories detected.</strong>
+                                <strong>New or unrecognized tau detected.</strong>
                                 Review and confirm each one below before saving.
                             </div>
                             {% else %}
                             <div class="alert alert-success mb-3">
                                 <i class="fas fa-check-circle me-1"></i>
-                                All sub categories matched existing records.
+                                All tau matched existing records.
                             </div>
                             {% endif %}
 
@@ -203,7 +204,7 @@
                                     <thead class="table-light">
                                         <tr>
                                             <th style="width:30px;">#</th>
-                                            <th>Sub Category from Excel</th>
+                                            <th>Tau from Excel</th>
                                             <th>Family</th>
                                             <th>Status</th>
                                             <th>Action / Correction</th>
@@ -238,7 +239,7 @@
                                                         <select class="form-select form-select-sm" style="max-width:250px;"
                                                                 name="species_map_{{ sv.sub_category }}|||{{ sv.major_category }}">
                                                             <option value="{{ sv.suggested_match }}">Use: {{ sv.suggested_name }}</option>
-                                                            <option value="new">Create as new sub category</option>
+                                                            <option value="new">Create as new tau</option>
                                                         </select>
                                                     </div>
                                                     <div class="mt-1">
@@ -247,7 +248,7 @@
                                                             <div class="col-6">
                                                                 <input type="text" class="form-control form-control-sm"
                                                                        name="species_correct_{{ sv.sub_category }}|||{{ sv.major_category }}"
-                                                                       placeholder="Corrected sub category"
+                                                                       placeholder="Corrected tau"
                                                                        value="{{ sv.sub_category }}">
                                                             </div>
                                                             <div class="col-6">
@@ -295,7 +296,7 @@
                     <div class="card mb-4 border-primary">
                         <div class="card-header bg-primary text-white d-flex justify-content-between">
                             <h6 class="mb-0"><i class="fas fa-ruler-horizontal"></i> Transect {{ t.transect_number }}</h6>
-                            <small>{{ t.species|length }} hard coral sub categories</small>
+                            <small>{{ t.species|length }} hard coral tau</small>
                         </div>
                         <div class="card-body">
                             <!-- Transect Details -->
@@ -331,7 +332,7 @@
                                     <div class="rt-health-box mt-2" style="border-color:{{ t.diversity.color }};">
                                         <div>
                                             <div class="rt-stat-label">Coral diversity (this transect)</div>
-                                            <div class="rt-health-cover" style="color:{{ t.diversity.color }};">{{ t.taus }} <span style="font-size:.6em;font-weight:600;">TAUs</span></div>
+                                            <div class="rt-health-cover" style="color:{{ t.diversity.color }};">{{ t.taus }} <span style="font-size:.6em;font-weight:600;">tau</span></div>
                                         </div>
                                         <div class="rt-health-badge" style="background:{{ t.diversity.color }}15;color:{{ t.diversity.color }};border:1px solid {{ t.diversity.color }}40;">
                                             <span class="rt-health-dot" style="background:{{ t.diversity.color }};"></span>
@@ -354,7 +355,7 @@
                             <!-- CPCe RESULTS SUMMARY CHART -->
                             {% if t.summary.major %}
                             <h6 class="text-secondary mt-3">
-                                <i class="fas fa-chart-pie"></i> CPCe Results Summary{% if t.sheet_name %} <span class="text-muted fw-normal" style="font-size:0.8em;">&middot; sheet {{ t.sheet_name }}</span>{% endif %}{% if t.summary.total_points %} <span class="text-muted fw-normal" style="font-size:0.8em;">({{ t.summary.total_points }} points)</span>{% endif %}
+                                <i class="fas fa-chart-pie"></i> CPCe Results Summary{% if t.sheet_name %} <span class="text-muted fw-normal" style="font-size:0.8em;">&middot; sheet {{ t.sheet_name }}</span>{% endif %}{% if t.summary.total_points %} <span class="text-muted fw-normal" style="font-size:0.8em;">({{ t.summary.total_points }} - {{ t.summary|twb_points }} TWB = {{ t.summary|net_points }} points)</span>{% endif %}
                             </h6>
                             <div class="table-responsive">
                                 <table class="table table-sm table-hover mb-3">
@@ -380,13 +381,13 @@
 
                             <!-- Species Table -->
                             {% if t.species %}
-                            <h6 class="text-info mt-3"><i class="fas fa-table"></i> Hard Coral Sub Categories <span class="badge bg-secondary">{{ t.species|length }}</span></h6>
+                            <h6 class="text-info mt-3"><i class="fas fa-table"></i> Hard Coral Tau <span class="badge bg-secondary">{{ t.species|length }}</span></h6>
                             <div class="table-responsive">
                                 <table class="table table-sm table-hover">
                                     <thead class="table-light">
                                         <tr>
                                             <th>#</th>
-                                            <th>Sub Category</th>
+                                            <th>Tau</th>
                                             <th>Family</th>
                                             <th class="text-end">Cover %</th>
                                         </tr>
@@ -404,7 +405,7 @@
                                 </table>
                             </div>
                             {% else %}
-                            <p class="text-muted text-center py-2 mb-0">No hard coral sub categories found in this sheet.</p>
+                            <p class="text-muted text-center py-2 mb-0">No hard coral tau found in this sheet.</p>
                             {% endif %}
                         </div>
                     </div>

@@ -1,0 +1,140 @@
+{% if detail_role == 'admin' %}
+    {% if assessment.status == 'submitted' %}
+    <div class="pd-card">
+        <div class="pd-card-header">
+            <i class="fas fa-gavel"></i>
+            <h6>Review Actions</h6>
+        </div>
+        <div class="pd-card-body">
+            <a href="{% url 'admin_confirm_approval' assessment.id %}" class="pd-btn pd-btn-primary">
+                <i class="fas fa-check-circle"></i> Review Assessment
+            </a>
+        </div>
+    </div>
+    {% elif assessment.status == 'approved' or assessment.status == 'rejected' %}
+    <div class="pd-card">
+        <div class="pd-card-header">
+            <i class="fas fa-undo-alt"></i>
+            <h6>Decision</h6>
+        </div>
+        <div class="pd-card-body" style="text-align:center;">
+            {% if assessment.status == 'rejected' and assessment.uploaded_by == request.user %}
+            <a href="{% url 'edit_assessment' assessment.id %}" class="pd-btn pd-btn-primary" style="margin-bottom:.75rem;width:100%;justify-content:center;">
+                <i class="fas fa-edit"></i> Edit &amp; Resubmit
+            </a>
+            {% endif %}
+            <form method="POST" action="{% url 'admin_assessment_action' assessment.id %}">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="return_to_pending">
+                <button type="submit" class="pd-btn pd-btn-outline"
+                        data-confirm="Return this assessment to pending review? Its published data will be removed."
+                        data-confirm-title="Return to Pending Review?"
+                        data-confirm-ok="Return to Pending"
+                        data-confirm-variant="warning">
+                    <i class="fas fa-undo"></i> Return to Pending Review
+                </button>
+            </form>
+        </div>
+    </div>
+    {% endif %}
+{% elif detail_role == 'curator' %}
+    {% if assessment.status == 'submitted' %}
+    <div class="pd-card">
+        <div class="pd-card-header">
+            <i class="fas fa-gavel"></i>
+            <h6>Review Actions</h6>
+        </div>
+        <div class="pd-card-body">
+            <a href="{% url 'curator_confirm_approval' assessment.id %}" class="pd-btn pd-btn-primary">
+                <i class="fas fa-check-circle"></i> Review Assessment
+            </a>
+        </div>
+    </div>
+    {% elif assessment.status == 'approved' or assessment.status == 'rejected' %}
+    <div class="pd-card">
+        <div class="pd-card-header">
+            <i class="fas fa-undo-alt"></i>
+            <h6>Decision</h6>
+        </div>
+        <div class="pd-card-body" style="text-align:center;">
+            {% if assessment.status == 'rejected' and assessment.uploaded_by == request.user %}
+            <a href="{% url 'edit_assessment' assessment.id %}" class="pd-btn pd-btn-primary" style="margin-bottom:.75rem;width:100%;justify-content:center;">
+                <i class="fas fa-edit"></i> Edit &amp; Resubmit
+            </a>
+            {% endif %}
+            <form method="POST" action="{% url 'curator_assessment_action' assessment.id %}">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="return_to_pending">
+                <button type="submit" class="pd-btn pd-btn-outline"
+                        data-confirm="Return this assessment to pending review? Its published data will be removed."
+                        data-confirm-title="Return to Pending Review?"
+                        data-confirm-ok="Return to Pending"
+                        data-confirm-variant="warning">
+                    <i class="fas fa-undo"></i> Return to Pending Review
+                </button>
+            </form>
+        </div>
+    </div>
+    {% endif %}
+{% elif detail_role == 'contributor' %}
+    {% if assessment.status == 'rejected' %}
+    <div class="pd-card" style="border-left:4px solid var(--rt-teal);">
+        <div class="pd-card-body">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;">
+                <div style="display:flex;align-items:flex-start;gap:.85rem;max-width:640px;">
+                    <div style="width:44px;height:44px;border-radius:50%;background:rgba(248,113,113,.15);color:#dc2626;display:flex;align-items:center;justify-content:center;font-size:1.1rem;flex-shrink:0;">
+                        <i class="fas fa-rotate-left"></i>
+                    </div>
+                    <div>
+                        <h6 style="margin:0 0 .2rem;font-weight:700;color:var(--rt-navy);">This assessment was rejected</h6>
+                        <p style="margin:0;font-size:.83rem;color:#64748b;">
+                            Fix the issues noted in the rejection reason, then resubmit it for review.
+                            Delete it instead if it is no longer needed.
+                        </p>
+                    </div>
+                </div>
+                <div style="display:flex;gap:.5rem;flex-wrap:wrap;">
+                    <a href="{% url 'edit_assessment' assessment.id %}" class="pd-btn pd-btn-success">
+                        <i class="fas fa-edit"></i> Edit &amp; Resubmit
+                    </a>
+                    <button type="button" class="pd-btn pd-btn-danger" data-bs-toggle="modal" data-bs-target="#deleteAssessmentModal">
+                        <i class="fas fa-trash"></i> Delete Assessment
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="deleteAssessmentModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content" style="border:none;border-radius:16px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.25);">
+                <div class="modal-header" style="background:linear-gradient(135deg,#ef4444,#dc2626);color:#fff;border:none;padding:1.1rem 1.5rem;">
+                    <h6 class="modal-title" style="font-weight:700;"><i class="fas fa-triangle-exclamation"></i> Delete Assessment</h6>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <form method="POST" action="{% url 'delete_assessment' assessment.id %}" id="deleteAssessmentForm">
+                    {% csrf_token %}
+                    <div class="modal-body" style="padding:1.5rem;">
+                        <p style="margin:0 0 .9rem;font-size:.9rem;color:#334155;">
+                            You are about to permanently delete <strong>this assessment</strong>.
+                            This action <strong>cannot be undone</strong>.
+                        </p>
+                        <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:.85rem 1rem;margin-bottom:1rem;">
+                            <div style="display:flex;align-items:center;gap:.55rem;font-size:.82rem;color:#7f1d1d;">
+                                <i class="fas fa-map-pin"></i> {{ assessment.barangay.name }}, {{ assessment.municipality.name }}
+                            </div>
+                        </div>
+                        <p style="margin:0;font-size:.78rem;color:#991b1b;display:flex;gap:.4rem;align-items:center;">
+                            <i class="fas fa-circle-exclamation"></i> You can only delete your own rejected assessments. Approved and pending review assessments are protected.
+                        </p>
+                    </div>
+                    <div class="modal-footer" style="border-top:1px solid #f1f5f9;padding:.85rem 1.25rem;">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal" style="border-radius:8px;font-weight:600;">Cancel</button>
+                        <button type="submit" class="btn btn-sm btn-danger" style="border-radius:8px;font-weight:600;"><i class="fas fa-trash-can"></i> Delete Assessment</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+{% endif %}

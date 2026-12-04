@@ -136,11 +136,17 @@ def public_assessment_detail(request, assessment_id):
                     s['cover'] = s['percent']
                     parsed_species.append(s)
 
+    _ensure_transect_summaries(transects)
+    total_length = round(sum(
+        float(t.length) for t in transects if t.length is not None), 2)
+
     return render(request, 'public/assessment_detail.html', {
         'assessment': assessment,
         'transects': transects,
         'parsed_species': parsed_species,
         'has_species_records': has_species_records,
+        'overall_summary': _overall_cpce_summary(transects),
+        'total_length': total_length,
         **_assessment_boundary_context(assessment),
     })
 
@@ -1283,8 +1289,8 @@ def contributor_dashboard(request):
 def parse_cpc_excel(filepath):
     """
     Parse a CPCe Excel file (one depth).
-    Expected format: Sub Category | Family | Cover
-    (the older "Major Category" header is still accepted for compatibility).
+    Expected format: Tau | Family | Cover
+    (the older "Sub Category" header is still accepted for compatibility).
     Returns (species_list, errors) tuple.
     species_list = [{'sub_category': ..., 'major_category': ..., 'cover': ...}, ...]
     errors = ['error message 1', ...]
@@ -1320,24 +1326,25 @@ def parse_cpc_excel(filepath):
         headers = [str(h).strip().lower() if h else '' for h in row]
         break
 
-    # Validate required columns exist. "Family" is the current name; accept the
-    # legacy "Major Category" header so existing workbooks keep uploading.
-    if 'sub category' not in headers:
+    # Validate required columns exist. "Tau" is the current name; accept the
+    # legacy "Sub Category" header so existing workbooks keep uploading.
+    sub_header = next((h for h in ('tau', 'sub category', 'subcategory') if h in headers), None)
+    if sub_header is None:
         wb.close()
-        return [], [f'Missing required column: sub category in sheet "{target_sheet}". Your file must have columns: Sub Category, Family, Cover']
+        return [], [f'Missing required column: tau in sheet "{target_sheet}". Your file must have columns: Tau, Family, Cover']
 
     major_header = next((h for h in ('family', 'major category') if h in headers), None)
     if major_header is None:
         wb.close()
-        return [], [f'Missing required column: family in sheet "{target_sheet}". Your file must have columns: Sub Category, Family, Cover']
+        return [], [f'Missing required column: family in sheet "{target_sheet}". Your file must have columns: Tau, Family, Cover']
 
     # Find column indices
     try:
-        sub_idx = headers.index('sub category')
+        sub_idx = headers.index(sub_header)
         major_idx = headers.index(major_header)
     except ValueError:
         wb.close()
-        return [], ['Could not find Sub Category and Family columns.']
+        return [], ['Could not find Tau and Family columns.']
 
     mean_idx = None
     for candidate in ['cover', 'mean', 'final mean', 'average', '%average', 'deep', 'shallow']:
@@ -1370,7 +1377,7 @@ def parse_cpc_excel(filepath):
             continue
         sub_cat = str(sub_val).strip()
         major_cat = str(major_val).strip()
-        if sub_cat.lower() in ('sub category', '') or major_cat.lower() in ('major category', 'family', ''):
+        if sub_cat.lower() in ('tau', 'sub category', 'subcategory', '') or major_cat.lower() in ('major category', 'family', ''):
             continue
 
         # Validate cover
@@ -1409,7 +1416,7 @@ def parse_cpc_excel(filepath):
 
     if not species_list:
         if not errors:
-            errors.append('No valid sub category data found. File must have rows with Sub Category, Family, and a positive numeric Cover value.')
+            errors.append('No valid tau data found. File must have rows with Tau, Family, and a positive numeric Cover value.')
         return [], errors
 
     return species_list, errors
@@ -1646,11 +1653,11 @@ def check_duplicate_species(species_list, depth, pending_transects, barangay_id=
         overlap = species_set & other_set
         if len(overlap) == len(species_set) and len(species_set) == len(other_set) and len(species_set) > 0:
             warnings.append(
-                f'Duplicate detected: This {depth} transect has the exact same {len(species_set)} sub categories with identical cover values as Transect {t["transect_number"]}.'
+                f'Duplicate detected: This {depth} transect has the exact same {len(species_set)} tau with identical cover values as Transect {t["transect_number"]}.'
             )
         elif len(overlap) > 0:
             warnings.append(
-                f'{len(overlap)} of {len(species_set)} sub categories match exactly with Transect {t["transect_number"]} (same sub categories + cover).'
+                f'{len(overlap)} of {len(species_set)} tau match exactly with Transect {t["transect_number"]} (same tau + cover).'
             )
 
     # 2. Check against previous assessments in DB
@@ -1694,23 +1701,23 @@ def check_duplicate_species(species_list, depth, pending_transects, barangay_id=
         if match_pct == 100 and len(species_set) == len(db_set):
             if assessment.barangay_id == int(barangay_id) if barangay_id else False:
                 warnings.append(
-                    f'EXACT DUPLICATE: This {depth} file matches 100% ({len(species_set)} sub categories) with a previous assessment '
+                    f'EXACT DUPLICATE: This {depth} file matches 100% ({len(species_set)} tau) with a previous assessment '
                     f'({location}, {assessment.assessment_date}).'
                 )
             else:
                 warnings.append(
-                    f'EXACT DUPLICATE: This {depth} file matches 100% ({len(species_set)} sub categories) with a previous assessment '
+                    f'EXACT DUPLICATE: This {depth} file matches 100% ({len(species_set)} tau) with a previous assessment '
                     f'at different location ({location}, {assessment.assessment_date}).'
                 )
         elif match_pct > 75:
             warnings.append(
                 f'High similarity ({match_pct:.0f}%) with a previous assessment '
-                f'({location}, {assessment.assessment_date}): {len(overlap)}/{total} sub categories match exactly.'
+                f'({location}, {assessment.assessment_date}): {len(overlap)}/{total} tau match exactly.'
             )
         elif match_pct > 50:
             warnings.append(
                 f'{match_pct:.0f}% similarity with a previous assessment '
-                f'({location}, {assessment.assessment_date}): {len(overlap)}/{total} sub categories match.'
+                f'({location}, {assessment.assessment_date}): {len(overlap)}/{total} tau match.'
             )
 
     return warnings
@@ -1855,7 +1862,7 @@ def get_review_warnings(all_species, assessment):
             overlap = shallow & deep
             if len(overlap) == len(shallow) and len(overlap) == len(deep) and len(overlap) > 0:
                 within_warnings.append({
-                    'message': f'Transect {tnum}: Shallow and Deep files have the exact same {len(overlap)} sub categories with identical cover values.',
+                    'message': f'Transect {tnum}: Shallow and Deep files have the exact same {len(overlap)} tau with identical cover values.',
                     'severity': 'exact',
                     'overlap_count': len(overlap),
                     'total': len(overlap),
@@ -1865,7 +1872,7 @@ def get_review_warnings(all_species, assessment):
                 })
             elif len(overlap) > 0:
                 within_warnings.append({
-                    'message': f'Transect {tnum}: {len(overlap)} of {max(len(shallow), len(deep))} sub categories are identical between Shallow and Deep.',
+                    'message': f'Transect {tnum}: {len(overlap)} of {max(len(shallow), len(deep))} tau are identical between Shallow and Deep.',
                     'severity': 'high',
                     'overlap_count': len(overlap),
                     'total': max(len(shallow), len(deep)),
@@ -3182,7 +3189,7 @@ def confirm_assessment(request):
         save_barangay_transect_coords(assessment)
         if pending.get('is_custom_methodology'):
             CustomMethodology.objects.get_or_create(name=pending['methodology'])
-        messages.success(request, f'Assessment auto-approved with {len(pending["transects"])} transect(s). {species_count} sub category record(s) created.')
+        messages.success(request, f'Assessment auto-approved with {len(pending["transects"])} transect(s). {species_count} tau record(s) created.')
     else:
         messages.success(request, f'Assessment submitted for review with {len(pending["transects"])} transect(s). Sub categories will be recorded upon approval.')
     # Remember the methodology author for reuse in the picker.
@@ -3432,7 +3439,12 @@ def contributor_assessment_detail(request, assessment_id):
         id=assessment_id,
         uploaded_by=request.user,
     )
-    transects = assessment.transects.prefetch_related('species_data__species').all()
+    transects = assessment.transects.prefetch_related(
+        Prefetch('species_data', queryset=TransectSpecies.objects.select_related('species').order_by(
+            Case(When(depth='shallow', then=0), When(depth='deep', then=1)),
+            'species__major_category', 'species__sub_category'
+        ))
+    ).all()
 
     parsed_species = []
     has_species_records = TransectSpecies.objects.filter(transect__assessment=assessment).exists()
@@ -3453,12 +3465,15 @@ def contributor_assessment_detail(request, assessment_id):
                     parsed_species.append(s)
 
     _ensure_transect_summaries(transects)
+    total_length = round(sum(
+        float(t.length) for t in transects if t.length is not None), 2)
     return render(request, 'contributor/assessment_detail.html', {
         'assessment': assessment,
         'transects': transects,
         'parsed_species': parsed_species,
         'has_species_records': has_species_records,
         'overall_summary': _overall_cpce_summary(transects),
+        'total_length': total_length,
         **_assessment_boundary_context(assessment),
     })
 
@@ -4690,12 +4705,15 @@ def admin_assessment_detail(request, assessment_id):
                     parsed_species.append(s)
 
     _ensure_transect_summaries(transects)
+    total_length = round(sum(
+        float(t.length) for t in transects if t.length is not None), 2)
     return render(request, 'admin/assessments/detail.html', {
         'assessment': assessment,
         'transects': transects,
         'parsed_species': parsed_species,
         'has_species_records': has_species_records,
         'overall_summary': _overall_cpce_summary(transects),
+        'total_length': total_length,
         'methodology_authors': methodology_author_options(assessment.methodology_author),
         **_assessment_boundary_context(assessment),
     })
@@ -4866,7 +4884,7 @@ def admin_assessment_action(request, assessment_id):
             save_barangay_transect_coords(assessment)
             if assessment.methodology not in built_in:
                 CustomMethodology.objects.get_or_create(name=assessment.methodology)
-            messages.success(request, f'Assessment approved. {species_count} sub category record(s) created.')
+            messages.success(request, f'Assessment approved. {species_count} tau record(s) created.')
             log_security_event('assessment_approved', request=request, details={'assessment_id': assessment.id})
             if assessment.uploaded_by != request.user:
                 create_assessment_notification(
@@ -4923,7 +4941,7 @@ def admin_assessment_action(request, assessment_id):
                 orphan_ids = set(species_ids) - other_approved_species
                 if orphan_ids:
                     Species.objects.filter(id__in=orphan_ids, source=Species.SOURCE_ASSESSMENT).delete()
-            messages.success(request, f'Assessment returned to pending. {deleted} sub category record(s) removed.')
+            messages.success(request, f'Assessment returned to pending. {deleted} tau record(s) removed.')
         else:
             messages.error(request, 'Invalid action.')
 
@@ -6427,7 +6445,12 @@ def curator_assessment_detail(request, assessment_id):
         ).prefetch_related('transects__species_data__species', 'images'),
         id=assessment_id,
     )
-    transects = assessment.transects.prefetch_related('species_data__species').all()
+    transects = assessment.transects.prefetch_related(
+        Prefetch('species_data', queryset=TransectSpecies.objects.select_related('species').order_by(
+            Case(When(depth='shallow', then=0), When(depth='deep', then=1)),
+            'species__major_category', 'species__sub_category'
+        ))
+    ).all()
 
     # Parse Excel files on-the-fly if no species records yet
     parsed_species = []
@@ -6449,12 +6472,15 @@ def curator_assessment_detail(request, assessment_id):
                     parsed_species.append(s)
 
     _ensure_transect_summaries(transects)
+    total_length = round(sum(
+        float(t.length) for t in transects if t.length is not None), 2)
     return render(request, 'curator/assessment_detail.html', {
         'assessment': assessment,
         'transects': transects,
         'parsed_species': parsed_species,
         'has_species_records': has_species_records,
         'overall_summary': _overall_cpce_summary(transects),
+        'total_length': total_length,
         'methodology_authors': methodology_author_options(assessment.methodology_author),
         **_assessment_boundary_context(assessment),
     })
@@ -6573,7 +6599,7 @@ def curator_assessment_action(request, assessment_id):
             save_barangay_transect_coords(assessment)
             if assessment.methodology not in built_in:
                 CustomMethodology.objects.get_or_create(name=assessment.methodology)
-            messages.success(request, f'Assessment approved. {species_count} sub category record(s) created.')
+            messages.success(request, f'Assessment approved. {species_count} tau record(s) created.')
             log_security_event('assessment_approved', request=request, details={'assessment_id': assessment.id})
             if assessment.uploaded_by != request.user:
                 create_assessment_notification(
@@ -6629,7 +6655,7 @@ def curator_assessment_action(request, assessment_id):
                 orphan_ids = set(species_ids) - other_approved_species
                 if orphan_ids:
                     Species.objects.filter(id__in=orphan_ids, source=Species.SOURCE_ASSESSMENT).delete()
-            messages.success(request, f'Assessment returned to pending. {deleted} sub category record(s) removed.')
+            messages.success(request, f'Assessment returned to pending. {deleted} tau record(s) removed.')
         else:
             messages.error(request, 'Invalid action.')
 
@@ -6887,6 +6913,7 @@ def public_dashboard_data(request):
     municipalities = {}
     total_transects = 0
     species_set = set()
+    b_species = {}
     excellent = good = fair = poor = 0
     cover_sum = 0.0
     cover_count = 0
@@ -6933,9 +6960,10 @@ def public_dashboard_data(request):
         transects_list = []
         for t in a.transects.all():
             total_transects += 1
-            sp = t.species_data.all()
+            sp = list(t.species_data.all())
             for ts in sp:
-                species_set.add(ts.species.id)
+                species_set.add(ts.species_id)
+                b_species.setdefault(b_id, set()).add(ts.species_id)
             transects_list.append({
                 'n': t.transect_number,
                 'depth': t.depth,
@@ -7068,6 +7096,7 @@ def public_dashboard_data(request):
                 'lcv': lcv,
                 'lc': lc,
                 'ac': len(b_as),
+                'spc': len(b_species.get(b_id, ())),
                 'a': b_as,
             })
 

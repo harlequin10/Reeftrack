@@ -1,4 +1,5 @@
 {% extends 'admin/base_admin.html' %}
+{% load geo_tags %}
 {% load static %}
 {% block title %}Confirm Approval - Assessment - ReefTrack{% endblock %}
 
@@ -322,30 +323,35 @@
                 <div class="label">Date Submitted</div>
                 <div class="value">{{ assessment.created_at|date:"M d, Y H:i" }}</div>
             </div>
-            <div class="dam-info-item">
-                <div class="label">Hard Coral Cover</div>
-                <div class="value">{% if overall_cover is not None %}{{ overall_cover|floatformat:2 }}%{% else %}—{% endif %}</div>
-            </div>
-            <div class="dam-info-item">
-                <div class="label">Coral Health</div>
-                <div class="value">
-                    {% if overall_health %}
-                    <span class="dam-grade-badge" style="background:{{ overall_health.color }}15;color:{{ overall_health.color }};border:1px solid {{ overall_health.color }}40;">
-                        <span class="dam-grade-dot" style="background:{{ overall_health.color }};"></span>
-                        {{ overall_health.label }}
-                    </span>
-                    {% else %}—{% endif %}
-                </div>
-            </div>
-            <div class="dam-info-item">
-                <div class="label">Coral Diversity</div>
-                <div class="value">
-                    {% if overall_diversity %}
-                    <span class="dam-grade-badge" style="background:{{ overall_diversity.color }}15;color:{{ overall_diversity.color }};border:1px solid {{ overall_diversity.color }}40;">
-                        <span class="dam-grade-dot" style="background:{{ overall_diversity.color }};"></span>
-                        {{ overall_diversity.label }} · {{ overall_taus }} TAUs
-                    </span>
-                    {% else %}—{% endif %}
+            <div class="dam-info-item" style="grid-column: 1 / -1;">
+                <div class="label" style="margin-bottom:.45rem;">Coral Assessment</div>
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.75rem;padding:.75rem .85rem;background:#f0fdfa;border:1px solid #ccfbf1;border-radius:10px;">
+                    <div>
+                        <div class="label">Hard Coral Cover</div>
+                        <div class="value">{% if overall_cover is not None %}{{ overall_cover|floatformat:2 }}%{% else %}—{% endif %}</div>
+                    </div>
+                    <div>
+                        <div class="label">Coral Health</div>
+                        <div class="value">
+                            {% if overall_health %}
+                            <span class="dam-grade-badge" style="background:{{ overall_health.color }}15;color:{{ overall_health.color }};border:1px solid {{ overall_health.color }}40;">
+                                <span class="dam-grade-dot" style="background:{{ overall_health.color }};"></span>
+                                {{ overall_health.label }}
+                            </span>
+                            {% else %}—{% endif %}
+                        </div>
+                    </div>
+                    <div>
+                        <div class="label">Coral Diversity</div>
+                        <div class="value">
+                            {% if overall_diversity %}
+                            <span class="dam-grade-badge" style="background:{{ overall_diversity.color }}15;color:{{ overall_diversity.color }};border:1px solid {{ overall_diversity.color }}40;">
+                                <span class="dam-grade-dot" style="background:{{ overall_diversity.color }};"></span>
+                                {{ overall_diversity.label }} · {{ overall_taus }} tau
+                            </span>
+                            {% else %}—{% endif %}
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -353,7 +359,7 @@
             <i class="fas fa-info-circle"></i>
             Graded with the <strong>Licuanan et al. (2020)</strong> scale &mdash;
             hard coral cover: A &gt;44%, B &gt;33&ndash;44%, C &gt;22&ndash;33%, D 0&ndash;22%;
-            diversity: A &gt;26, B &gt;22&ndash;26, C &gt;18&ndash;22, D 0&ndash;18 TAUs.
+            diversity: A &gt;26, B &gt;22&ndash;26, C &gt;18&ndash;22, D 0&ndash;18 tau.
         </div>
         {% if assessment.description %}
         <div class="dam-desc-box">
@@ -532,7 +538,7 @@
                             </span>
                             <span class="dam-grade-badge" style="background:{{ transect.review_diversity.color }}15;color:{{ transect.review_diversity.color }};border:1px solid {{ transect.review_diversity.color }}40;">
                                 <span class="dam-grade-dot" style="background:{{ transect.review_diversity.color }};"></span>
-                                Diversity {{ transect.review_diversity.label }} · {{ transect.review_taus }} TAUs
+                                Diversity {{ transect.review_diversity.label }} · {{ transect.review_taus }} tau
                             </span>
                         </div>
                     </div>
@@ -563,7 +569,7 @@
                     <span>Exact Copy Detected</span>
                     <span class="dam-warn-badge critical" style="margin-left:0.5rem;">100% Match</span>
                     {% else %}
-                    <span>{{ warn.overlap_count }}/{{ warn.total }} Identical Sub Categories</span>
+                    <span>{{ warn.overlap_count }}/{{ warn.total }} Identical Tau</span>
                     {% endif %}
                 </div>
                 <div class="dam-warn-detail-row" style="margin-top:0.5rem;">
@@ -620,7 +626,7 @@
                 </div>
                 <div class="dam-warn-detail-row">
                     <i class="fas fa-paw"></i>
-                    <span>{{ warn.match_count }} of {{ warn.total }} sub categories match exactly</span>
+                    <span>{{ warn.match_count }} of {{ warn.total }} tau match exactly</span>
                 </div>
                 {% if warn.overlap_species %}
                 <div class="mt-2 d-flex flex-wrap gap-1">
@@ -642,17 +648,17 @@
 <div class="dam-section" style="border-color:#93c5fd;">
     <div class="dam-section-header" style="background:linear-gradient(135deg,#eff6ff,#dbeafe);border-bottom-color:#93c5fd;">
         <i class="fas fa-plus-circle" style="color:#2563eb;"></i>
-        <span style="color:#1e40af;">New Sub Categories ({{ new_species|length }})</span>
+        <span style="color:#1e40af;">New Tau ({{ new_species|length }})</span>
     </div>
     <div class="dam-section-body">
         <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:0.7rem 1rem;margin-bottom:1rem;font-size:0.85rem;color:#1e40af;">
-            <i class="fas fa-info-circle"></i> These sub categories will be created in the Sub Category reference table upon approval.
+            <i class="fas fa-info-circle"></i> These tau will be created in the Tau reference table upon approval.
         </div>
         <div style="overflow-x:auto;">
             <table class="dam-species-table">
                 <thead>
                     <tr>
-                        <th>Sub Category</th>
+                        <th>Tau</th>
                         <th>Family</th>
                         <th>Transect</th>
                         <th>Depth</th>
@@ -679,7 +685,7 @@
 <!-- Species Data -->
 <div class="dam-section">
     <div class="dam-section-header">
-        <i class="fas fa-table"></i> Sub Category Data ({{ all_species|length }} records)
+        <i class="fas fa-table"></i> Tau Data ({{ all_species|length }} records)
     </div>
     <div class="dam-section-body">
         {% regroup all_species by transect as transect_groups %}
@@ -690,14 +696,14 @@
         {% regroup tg.list by depth as depth_groups %}
         {% for dg in depth_groups %}
         <div class="dam-depth-header {% if dg.grouper == 'Shallow' %}shallow{% else %}deep{% endif %}">
-            <i class="fas fa-layer-group"></i> {{ dg.grouper }} ({{ dg.list|length }} sub categories)
+            <i class="fas fa-layer-group"></i> {{ dg.grouper }} ({{ dg.list|length }} tau)
         </div>
         <div style="overflow-x:auto;">
             <table class="dam-species-table">
                 <thead>
                     <tr>
                         <th>#</th>
-                        <th>Sub Category</th>
+                        <th>Tau</th>
                         <th>Family</th>
                         <th>Cover %</th>
                         <th>Status</th>

@@ -1,0 +1,721 @@
+{% load geo_tags %}
+<style>
+    .pd-page{margin-bottom:2rem;}
+
+    .pd-breadcrumb{display:flex;align-items:center;gap:.4rem;font-size:.78rem;color:#94a3b8;margin-bottom:.75rem;}
+    .pd-breadcrumb a{color:#64748b;text-decoration:none;transition:color .15s;}
+    .pd-breadcrumb a:hover{color:var(--rt-teal);}
+    .pd-breadcrumb .sep{color:#d1d5db;}
+
+    .pd-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:1.5rem;flex-wrap:wrap;gap:.75rem;}
+    .pd-header-left h3{margin:0;font-weight:800;color:var(--rt-navy);font-size:1.5rem;letter-spacing:-.02em;}
+    .pd-header-left h3 i{color:var(--rt-teal);margin-right:.5rem;font-size:1.2rem;}
+    .pd-header-left p{margin:.2rem 0 0;color:#64748b;font-size:.85rem;}
+    .pd-header-right{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;}
+
+    .pd-card{background:#fff;border:1px solid #e5e7eb;border-radius:14px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.04);margin-bottom:1.25rem;}
+    .pd-card-header{padding:1rem 1.25rem;display:flex;align-items:center;gap:.5rem;border-bottom:1px solid #e5e7eb;background:#f8fafc;}
+    .pd-card-header i{color:var(--rt-teal);font-size:.85rem;}
+    .pd-card-header h6{margin:0;font-weight:700;font-size:.92rem;color:var(--rt-navy);}
+    .pd-card-body{padding:1.25rem;}
+
+    .pd-info-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:1rem;}
+    .pd-info-item{display:flex;flex-direction:column;gap:.2rem;background:#f8fafc;border-radius:8px;padding:.75rem 1rem;border:1px solid #f1f5f9;}
+    .pd-info-label{font-size:.7rem;text-transform:uppercase;letter-spacing:.5px;color:#94a3b8;font-weight:600;}
+    .pd-info-value{font-size:.92rem;color:#1e293b;font-weight:600;}
+    .pd-info-value small{font-weight:400;color:#64748b;}
+
+    /* Grouped coral-assessment panel (Licuanan et al. 2020), matching confirm-approval. */
+    .pd-coral-panel{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.75rem;padding:.75rem .85rem;background:#f0fdfa;border:1px solid #ccfbf1;border-radius:10px;}
+    .pd-coral-panel .pd-info-label{margin-bottom:.25rem;}
+    .pd-grade-badge{display:inline-flex;align-items:center;gap:.3rem;border-radius:6px;padding:.2rem .55rem;font-size:.78rem;font-weight:600;}
+    .pd-grade-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;}
+    .pd-grade-excellent{background:#16a34a15;color:#16a34a;border:1px solid #16a34a40;}
+    .pd-grade-good{background:#0ea5e915;color:#0ea5e9;border:1px solid #0ea5e940;}
+    .pd-grade-fair{background:#f59e0b15;color:#b45309;border:1px solid #f59e0b40;}
+    .pd-grade-poor{background:#dc262615;color:#dc2626;border:1px solid #dc262640;}
+    @media(max-width:767px){
+        .pd-info-grid{grid-template-columns:repeat(2,1fr);gap:.75rem;}
+    }
+
+    .pd-badge{display:inline-flex;align-items:center;gap:.3rem;padding:.3rem .7rem;border-radius:20px;font-size:.73rem;font-weight:600;}
+    .pd-badge-success{background:#f0fdf4;color:#16a34a;border:1px solid #bbf7d0;}
+    .pd-badge-excellent{background:#f0fdf4;color:#16a34a;border:1px solid #bbf7d0;}
+    .pd-badge-pending{background:#fffbeb;color:#b45309;border:1px solid #fde68a;}
+    .pd-badge-good{background:#f0f9ff;color:var(--rt-teal);border:1px solid #bae6fd;}
+    .pd-badge-fair{background:#fff7ed;color:#c2410c;border:1px solid #fed7aa;}
+    .pd-badge-poor{background:#fef2f2;color:#dc2626;border:1px solid #fecaca;}
+    .pd-badge-rejected{background:#fef2f2;color:#dc2626;border:1px solid #fecaca;}
+
+    .pd-contributor{display:inline-flex;align-items:center;gap:.4rem;padding:.25rem .6rem;border-radius:8px;font-size:.76rem;font-weight:600;background:#f8fafc;border:1px solid #e2e8f0;color:#334155;margin:.15rem .2rem .15rem 0;}
+    .pd-contributor-avatar{width:20px;height:20px;border-radius:6px;background:linear-gradient(135deg,var(--rt-teal),var(--rt-navy));color:#fff;display:flex;align-items:center;justify-content:center;font-size:.5rem;font-weight:700;text-transform:uppercase;}
+
+    .pd-user-cell{display:flex;align-items:center;gap:.5rem;}
+    .pd-user-avatar{width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:.6rem;font-weight:700;color:#fff;flex-shrink:0;text-transform:uppercase;background:linear-gradient(135deg,var(--rt-teal),var(--rt-navy));}
+    .pd-user-name{font-weight:600;color:var(--rt-navy);font-size:.85rem;}
+
+    .pd-pdf{display:flex;align-items:center;gap:1rem;padding:1rem;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;text-decoration:none;color:inherit;transition:all .2s;}
+    .pd-pdf:hover{background:#f0f9ff;border-color:#bae6fd;transform:translateY(-1px);box-shadow:0 4px 12px rgba(14,165,233,.1);color:inherit;}
+    .pd-pdf-icon{width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:1.1rem;flex-shrink:0;}
+    .pd-pdf-info{min-width:0;}
+    .pd-pdf-name{font-weight:700;color:var(--rt-navy);font-size:.87rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    .pd-pdf-sub{font-size:.76rem;color:#94a3b8;}
+
+    .pd-login-pdf{display:flex;align-items:center;gap:1rem;padding:1rem;background:#f8fafc;border:1px dashed #d1d5db;border-radius:10px;text-decoration:none;color:inherit;transition:all .2s;opacity:.75;}
+    .pd-login-pdf:hover{opacity:1;background:#f0f9ff;border-color:#bae6fd;color:inherit;}
+    .pd-login-icon{width:44px;height:44px;border-radius:12px;background:#f1f5f9;color:var(--rt-navy);display:flex;align-items:center;justify-content:center;font-size:1rem;flex-shrink:0;}
+    .pd-login-info{min-width:0;}
+    .pd-login-title{font-weight:700;color:var(--rt-navy);font-size:.87rem;}
+    .pd-login-sub{font-size:.76rem;color:#94a3b8;}
+
+    .pd-map-container{height:350px;border-radius:10px;border:1px solid #e5e7eb;overflow:hidden;}
+    .pd-map-legend{display:flex;gap:1.25rem;margin-top:.75rem;flex-wrap:wrap;}
+    .pd-map-legend-item{display:flex;align-items:center;gap:.4rem;font-size:.78rem;color:#64748b;}
+    .pd-map-legend-line{width:20px;height:3px;border-radius:2px;}
+
+    .pd-transect{background:#fff;border:1px solid #e5e7eb;border-radius:14px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.04);margin-bottom:1.25rem;}
+    .pd-transect-header{padding:1rem 1.25rem;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #f1f5f9;flex-wrap:wrap;gap:.5rem;}
+    .pd-transect-header-left{display:flex;align-items:center;gap:.5rem;}
+    .pd-transect-header-left i{color:var(--rt-teal);font-size:.85rem;}
+    .pd-transect-header-left h6{margin:0;font-weight:700;font-size:.92rem;color:var(--rt-navy);}
+    .pd-transect-body{padding:1.25rem;}
+
+    .pd-depth-card{background:#f8fafc;border:1px solid #e5e7eb;border-radius:10px;padding:1rem;}
+    .pd-depth-title{display:flex;align-items:center;justify-content:space-between;margin-bottom:.75rem;flex-wrap:wrap;gap:.5rem;}
+    .pd-depth-title h6{margin:0;font-weight:700;font-size:.88rem;display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;}
+    .pd-health-badge{display:inline-flex;align-items:center;gap:.3rem;border-radius:6px;padding:.2rem .55rem;font-size:.7rem;font-weight:600;}
+
+    .pd-species-table{width:100%;border-collapse:collapse;}
+    .pd-species-table th{background:#f8fafc;padding:.5rem .75rem;font-size:.7rem;text-transform:uppercase;letter-spacing:.5px;color:#64748b;font-weight:700;border-bottom:2px solid #e5e7eb;text-align:left;}
+    .pd-species-table td{padding:.5rem .75rem;font-size:.83rem;color:#334155;border-bottom:1px solid #f1f5f9;}
+    .pd-species-table tbody tr:hover{background:#f8fafc;}
+    .pd-species-table tbody tr:last-child td{border-bottom:none;}
+    .pd-species-table .text-end{text-align:right;}
+
+    .pd-excel-tag{display:inline-flex;align-items:center;gap:.3rem;background:#f0fdf4;color:#15803d;border-radius:5px;padding:.2rem .55rem;font-size:.75rem;font-weight:600;border:1px solid #bbf7d0;}
+
+    .pd-gps-tag{display:inline-flex;align-items:center;gap:.3rem;background:#f8fafc;color:#475569;border:1px solid #e2e8f0;border-radius:6px;padding:.2rem .55rem;font-size:.78rem;margin:.1rem .25rem .1rem 0;}
+
+    .pd-rejection{background:linear-gradient(135deg,#fef2f2,#fee2e2);border:1px solid #fecaca;border-radius:10px;padding:.9rem 1.1rem;margin-top:1rem;}
+    .pd-rejection .label{font-size:.7rem;text-transform:uppercase;letter-spacing:.5px;color:#991b1b;font-weight:700;margin-bottom:.3rem;}
+    .pd-rejection .value{font-size:.88rem;color:#7f1d1d;line-height:1.5;}
+
+    .pd-btn{display:inline-flex;align-items:center;gap:.45rem;padding:.5rem 1rem;border-radius:10px;font-size:.82rem;font-weight:600;border:1px solid transparent;cursor:pointer;transition:all .2s ease;white-space:nowrap;text-decoration:none;line-height:1.4;}
+    .pd-btn i{font-size:.78rem;}
+    .pd-btn-outline{background:#fff;color:#475569;border:1px solid #e2e8f0;}
+    .pd-btn-outline:hover{background:#f8fafc;border-color:#cbd5e1;color:#334155;}
+    .pd-btn-primary{background:linear-gradient(135deg,var(--rt-teal),var(--rt-navy));color:#fff;}
+    .pd-btn-primary:hover{color:#fff;opacity:.92;transform:translateY(-1px);box-shadow:0 4px 12px rgba(14,165,233,.2);}
+    .pd-btn-danger{background:#fff;color:#dc2626;border:1px solid #fecaca;}
+    .pd-btn-danger:hover{background:#fef2f2;color:#b91c1c;border-color:#fca5a5;}
+    .pd-btn-success{background:linear-gradient(135deg,#16a34a,#15803d);color:#fff;}
+    .pd-btn-success:hover{color:#fff;opacity:.92;transform:translateY(-1px);box-shadow:0 4px 12px rgba(22,163,74,.2);}
+
+    .pd-empty{text-align:center;padding:2rem 1rem;color:#94a3b8;}
+    .pd-empty i{font-size:2rem;color:#d1d5db;margin-bottom:.75rem;display:block;}
+
+    .pd-cpc-list summary{cursor:pointer;font-size:.8rem;font-weight:700;color:#059669;}
+    .pd-cpc-list ol{font-size:.8rem;margin:.4rem 0 0;padding-left:1.2rem;max-height:220px;overflow:auto;}
+</style>
+
+<div class="pd-page">
+    <!-- Breadcrumb -->
+    <div class="pd-breadcrumb">
+        <a href="{% url crumb_url_name %}"><i class="fas fa-home"></i></a>
+        <span class="sep">/</span>
+        <a href="{% url crumb_url_name %}">{{ crumb_label }}</a>
+        <span class="sep">/</span>
+        <span>{{ assessment.barangay.name }}</span>
+    </div>
+
+    <!-- Header -->
+    <div class="pd-header">
+        <div class="pd-header-left">
+            <h3><i class="fas fa-clipboard-list"></i> Assessment</h3>
+            <p>{{ assessment.barangay.name }}, {{ assessment.municipality.name }}, {{ assessment.municipality.province.name }}</p>
+        </div>
+        <div class="pd-header-right">
+            {% if assessment.status == 'approved' %}
+            <span class="pd-badge pd-badge-success"><i class="fas fa-check-circle"></i> {{ assessment.get_status_display|title }}</span>
+            {% elif assessment.status == 'submitted' %}
+            <span class="pd-badge pd-badge-pending"><i class="fas fa-clock"></i> Pending Review</span>
+            {% elif assessment.status == 'rejected' %}
+            <span class="pd-badge pd-badge-rejected"><i class="fas fa-times-circle"></i> Rejected</span>
+            {% endif %}
+            {% if can_edit_rejected and assessment.status == 'rejected' %}
+            <a href="{% url 'edit_assessment' assessment.id %}" class="pd-btn pd-btn-primary">
+                <i class="fas fa-edit"></i> Edit
+            </a>
+            {% endif %}
+            <a href="{% url back_url_name %}" class="pd-btn pd-btn-outline">
+                <i class="fas fa-arrow-left"></i> {{ back_label }}
+            </a>
+        </div>
+    </div>
+
+    <!-- Assessment Info -->
+    <div class="pd-card">
+        <div class="pd-card-header">
+            <i class="fas fa-info-circle"></i>
+            <h6>Assessment Details</h6>
+        </div>
+        <div class="pd-card-body">
+            <div class="pd-info-grid">
+                <div class="pd-info-item">
+                    <span class="pd-info-label">Province</span>
+                    <span class="pd-info-value">{{ assessment.municipality.province.name }}</span>
+                </div>
+                <div class="pd-info-item">
+                    <span class="pd-info-label">Municipality</span>
+                    <span class="pd-info-value">{{ assessment.municipality.name }}</span>
+                </div>
+                <div class="pd-info-item">
+                    <span class="pd-info-label">Barangay</span>
+                    <span class="pd-info-value">{{ assessment.barangay.name }}</span>
+                </div>
+                <div class="pd-info-item">
+                    <span class="pd-info-label">Date</span>
+                    <span class="pd-info-value">{{ assessment.assessment_date|date:"M d, Y" }}</span>
+                </div>
+                <div class="pd-info-item">
+                    <span class="pd-info-label">Methodology</span>
+                    <span class="pd-info-value">{{ assessment.get_methodology_display_name }}</span>
+                </div>
+                <div class="pd-info-item" style="grid-column:1/-1;">
+                    <span class="pd-info-label">Methodology Author</span>
+                    <span class="pd-info-value">{{ assessment.methodology_author|default:"—" }}</span>
+                </div>
+                <div class="pd-info-item">
+                    <span class="pd-info-label">Uploaded By</span>
+                    <div class="pd-user-cell">
+                        <div class="pd-user-avatar">
+                            {% with name=assessment.uploaded_by.profile.get_full_name|default:assessment.uploaded_by.email %}
+                            {{ name|truncatechars:2 }}
+                            {% endwith %}
+                        </div>
+                        <span class="pd-user-name">{{ assessment.uploaded_by.profile.get_full_name|default:assessment.uploaded_by.email }}</span>
+                    </div>
+                </div>
+                <div class="pd-info-item" style="grid-column:1/-1;">
+                    <span class="pd-info-label" style="margin-bottom:.25rem;">Coral Assessment</span>
+                    <div class="pd-coral-panel">
+                        <div>
+                            <span class="pd-info-label">Hard Coral Cover</span>
+                            <div class="pd-info-value">{% if assessment.overall_coral_cover is not None %}{{ assessment.overall_coral_cover|floatformat:2 }}%{% else %}—{% endif %}</div>
+                        </div>
+                        <div>
+                            <span class="pd-info-label">Coral Health</span>
+                            <div class="pd-info-value">
+                                {% if assessment.condition %}
+                                <span class="pd-grade-badge pd-grade-{{ assessment.condition }}">
+                                    <span class="pd-grade-dot" style="background:
+                                        {% if assessment.condition == 'excellent' %}#16a34a
+                                        {% elif assessment.condition == 'good' %}#0ea5e9
+                                        {% elif assessment.condition == 'fair' %}#b45309
+                                        {% else %}#dc2626{% endif %};"></span>
+                                    {{ assessment.get_condition_display }}
+                                </span>
+                                {% else %}—{% endif %}
+                            </div>
+                        </div>
+                        <div>
+                            <span class="pd-info-label">Coral Diversity</span>
+                            <div class="pd-info-value">
+                                {% with d=assessment.diversity %}
+                                <span class="pd-grade-badge" style="background:{{ d.color }}15;color:{{ d.color }};border:1px solid {{ d.color }}40;">
+                                    <span class="pd-grade-dot" style="background:{{ d.color }};"></span>
+                                    {{ d.label }}{% if d.taus %} · {{ d.taus }} tau{% endif %}
+                                </span>
+                                {% endwith %}
+                            </div>
+                        </div>
+                    </div>
+                    <div style="margin-top:.5rem;font-size:.72rem;color:#94a3b8;">
+                        <i class="fas fa-info-circle"></i>
+                        Graded with the <strong>Licuanan et al. (2020)</strong> scale &mdash;
+                        hard coral cover: A &gt;44%, B &gt;33&ndash;44%, C &gt;22&ndash;33%, D 0&ndash;22%;
+                        diversity: A &gt;26, B &gt;22&ndash;26, C &gt;18&ndash;22, D 0&ndash;18 tau.
+                    </div>
+                </div>
+                <div class="pd-info-item">
+                    <span class="pd-info-label">Transects</span>
+                    <span class="pd-info-value">
+                        {{ transects|length }} transect{{ transects|length|pluralize }}{% if total_length %} · {{ total_length }} m{% endif %}
+                    </span>
+                </div>
+                <div class="pd-info-item">
+                    <span class="pd-info-label">Reviewed By</span>
+                    <span class="pd-info-value">{% if assessment.reviewed_by %}{{ assessment.reviewed_by.profile.get_full_name|default:assessment.reviewed_by.email }}{% else %}—{% endif %}</span>
+                </div>
+                {% if assessment.approved_at %}
+                <div class="pd-info-item">
+                    <span class="pd-info-label">Approved On</span>
+                    <span class="pd-info-value">{{ assessment.approved_at|date:"M d, Y H:i" }}</span>
+                </div>
+                {% endif %}
+                <div class="pd-info-item">
+                    <span class="pd-info-label">Date Submitted</span>
+                    <span class="pd-info-value">{{ assessment.created_at|date:"M d, Y H:i" }}</span>
+                </div>
+                {% if assessment.description %}
+                <div class="pd-info-item" style="grid-column:1/-1;">
+                    <span class="pd-info-label">Description</span>
+                    <span class="pd-info-value" style="font-weight:400;">{{ assessment.description }}</span>
+                </div>
+                {% endif %}
+                {% if assessment.contributors.all %}
+                <div class="pd-info-item" style="grid-column:1/-1;">
+                    <span class="pd-info-label">Contributors</span>
+                    <div style="margin-top:.2rem;">
+                        {% for c in assessment.contributors.all %}
+                        <span class="pd-contributor">
+                            {% if c.profile.profile_picture %}
+                            <img src="{{ c.profile.profile_picture.url }}" class="pd-contributor-avatar" style="object-fit:cover;border-radius:50%;" alt="">
+                            {% else %}
+                            <span class="pd-contributor-avatar">{{ c.first_name|truncatechars:1 }}</span>
+                            {% endif %}
+                            {{ c.get_full_name }}
+                        </span>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+            {% if show_notes and assessment.notes %}
+            <div class="pd-rejection">
+                <div class="label">Rejection Reason</div>
+                <div class="value">{{ assessment.notes }}</div>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Overall CPCe Results Summary -->
+    {% if overall_summary.major %}
+    <div class="pd-card">
+        <div class="pd-card-header">
+            <i class="fas fa-chart-pie"></i>
+            <h6>Overall CPCe Results Summary</h6>
+            <span style="margin-left:auto;font-weight:400;color:#64748b;font-size:.8rem;">
+                {{ overall_summary.transect_count }} transect{{ overall_summary.transect_count|pluralize }} pooled{% if overall_summary.total_points %} · {{ overall_summary.total_points }} points{% endif %}
+            </span>
+        </div>
+        <div class="pd-card-body">
+            <div style="overflow-x:auto;">
+                <table class="pd-species-table">
+                    <thead>
+                        <tr>
+                            <th>CPCe Category</th>
+                            <th class="text-end">Total Points</th>
+                            <th class="text-end">Mean Cover %</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for m in overall_summary.major %}
+                        <tr>
+                            <td>{{ m.name }}</td>
+                            <td class="text-end">{{ m.points|default_if_none:"-" }}</td>
+                            <td class="text-end"><strong>{{ m.percent|floatformat:2 }}</strong></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div style="margin-top:.5rem;font-size:.72rem;color:#94a3b8;">
+                <i class="fas fa-info-circle"></i>
+                Mean cover is averaged across all {{ overall_summary.transect_count }} transect{{ overall_summary.transect_count|pluralize }}; points are pooled totals.
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Thesis / Reference PDF -->
+    {% if assessment.thesis_pdf %}
+    <div class="pd-card">
+        <div class="pd-card-header">
+            <i class="fas fa-file-pdf"></i>
+            <h6>Thesis / Reference PDF</h6>
+        </div>
+        <div class="pd-card-body">
+            {% if user.is_authenticated %}
+            <a href="{{ assessment.thesis_pdf.url }}" target="_blank" rel="noopener" class="pd-pdf">
+                <div class="pd-pdf-icon" style="background:#fef2f2;color:#dc2626;">
+                    <i class="fas fa-file-pdf"></i>
+                </div>
+                <div class="pd-pdf-info">
+                    <div class="pd-pdf-name">{{ assessment.thesis_pdf.name|cut:"assessments/thesis/" }}</div>
+                    <div class="pd-pdf-sub"><i class="fas fa-external-link-alt"></i> Click to open in new tab</div>
+                </div>
+            </a>
+            {% else %}
+            <a href="{% url 'login' %}?next={{ request.path }}" class="pd-login-pdf">
+                <div class="pd-login-icon"><i class="fas fa-lock"></i></div>
+                <div class="pd-login-info">
+                    <div class="pd-login-title">Login to view the thesis</div>
+                    <div class="pd-login-sub">You need to be logged in to access this file</div>
+                </div>
+            </a>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Images -->
+    {% if assessment.images.all %}
+    <div class="pd-card">
+        <div class="pd-card-header">
+            <i class="fas fa-images"></i>
+            <h6>Assessment Images ({{ assessment.images.count }})</h6>
+        </div>
+        <div class="pd-card-body">
+            <div id="imgCarousel" class="carousel slide" data-bs-ride="false">
+                <div class="carousel-inner" style="border-radius:10px;overflow:hidden;background:#000;">
+                    {% for img in assessment.images.all %}
+                    <div class="carousel-item {% if forloop.first %}active{% endif %}">
+                        <img src="{{ img.image.url }}" class="d-block w-100" style="max-height:500px;object-fit:contain;" alt="{{ img.caption|default:'Assessment image' }}">
+                        {% if img.caption %}
+                        <div class="carousel-caption d-none d-md-block" style="background:rgba(0,0,0,.55);border-radius:8px;padding:6px 14px;">
+                            <small>{{ img.caption }}</small>
+                        </div>
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+                </div>
+                {% if assessment.images.count > 1 %}
+                <button class="carousel-control-prev" type="button" data-bs-target="#imgCarousel" data-bs-slide="prev">
+                    <span class="carousel-control-prev-icon" style="filter:drop-shadow(0 1px 3px rgba(0,0,0,.6));"></span>
+                </button>
+                <button class="carousel-control-next" type="button" data-bs-target="#imgCarousel" data-bs-slide="next">
+                    <span class="carousel-control-next-icon" style="filter:drop-shadow(0 1px 3px rgba(0,0,0,.6));"></span>
+                </button>
+                {% endif %}
+            </div>
+            {% if assessment.images.count > 1 %}
+            <div style="text-align:center;margin-top:.5rem;">
+                <small style="color:#94a3b8;">Use arrows to navigate ({{ assessment.images.count }} images)</small>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Map -->
+    <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css" />
+    <div class="pd-card">
+        <div class="pd-card-header">
+            <i class="fas fa-map-marked-alt"></i>
+            <h6>Transect Locations ({{ transects|length }})</h6>
+        </div>
+        <div class="pd-card-body">
+            <div id="transectMap" class="pd-map-container"></div>
+            <div class="pd-map-legend">
+                <div class="pd-map-legend-item">
+                    <span class="pd-map-legend-line" style="background:#06b6d4;"></span> Shallow
+                </div>
+                <div class="pd-map-legend-item">
+                    <span class="pd-map-legend-line" style="background:#2563eb;"></span> Deep
+                </div>
+                <div class="pd-map-legend-item">
+                    <span class="pd-map-legend-line" style="background:#6c757d;"></span> N/A
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Transects -->
+    {% for t in transects %}
+    <div class="pd-transect">
+        <div class="pd-transect-header">
+            <div class="pd-transect-header-left">
+                <i class="fas fa-ruler-horizontal"></i>
+                <h6>Transect {{ t.transect_number }}</h6>
+            </div>
+            <div style="display:flex;gap:.35rem;flex-wrap:wrap;align-items:center;">
+                <button type="button" class="btn btn-sm btn-outline-info" data-transect-zoom="{{ t.transect_number }}"><i class="fas fa-map-marker-alt"></i> View on map</button>
+                {% if t.excel %}<span class="pd-excel-tag"><i class="fas fa-file-excel"></i> CPCe</span>{% endif %}
+                {% with h=t.health %}
+                <span class="pd-health-badge" style="background:{{ h.color }}15;color:{{ h.color }};border:1px solid {{ h.color }}40;">
+                    <span style="width:6px;height:6px;border-radius:50%;background:{{ h.color }};"></span>
+                    {{ t.get_depth_display }}: HCC {{ h.label }} · {{ h.avg|floatformat:1 }}%
+                </span>
+                {% endwith %}
+                {% with d=t.diversity %}
+                <span class="pd-health-badge" style="background:{{ d.color }}15;color:{{ d.color }};border:1px solid {{ d.color }}40;">
+                    <span style="width:6px;height:6px;border-radius:50%;background:{{ d.color }};"></span>
+                    Diversity {{ d.label }} · {{ d.taus }} tau
+                </span>
+                {% endwith %}
+            </div>
+        </div>
+        <div class="pd-transect-body">
+            <div class="row g-3 mb-3">
+                <div class="col-12">
+                    <div class="pd-depth-card">
+                        <div class="pd-depth-title">
+                            <h6 style="color:#0ea5e9;"><i class="fas fa-water"></i> {{ t.get_depth_display }}</h6>
+                        </div>
+                        <div>
+                            <span class="pd-gps-tag"><i class="fas fa-map-pin"></i> Start: {{ t.start_lat|default:"-" }}, {{ t.start_lng|default:"-" }}</span>
+                            <span class="pd-gps-tag"><i class="fas fa-flag-checkered"></i> End: {{ t.end_lat|default:"-" }}, {{ t.end_lng|default:"-" }}</span>
+                            {% if t.length %}<span class="pd-gps-tag" style="background:#ecfeff;color:#0891b2;border-color:#a5f3fc;"><i class="fas fa-ruler"></i> {{ t.length }} m</span>{% endif %}
+                            {% if t.depth_m %}<span class="pd-gps-tag" style="background:#ecfeff;color:#0891b2;border-color:#a5f3fc;"><i class="fas fa-arrows-up-down"></i> Estimated Depth: {{ t.depth_m }} m</span>{% endif %}
+                            {% if not t.start_lat and not t.end_lat %}
+                            <span style="color:#94a3b8;">No coordinates</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {% if t.summary.major %}
+            <div class="pd-depth-title" style="margin-top:1rem;margin-bottom:.75rem;">
+                <h6 style="color:#0f766e;"><i class="fas fa-chart-pie"></i> CPCe Results Summary{% if t.sheet_name %} <span style="font-weight:400;color:#64748b;font-size:.85em;">· sheet {{ t.sheet_name }}</span>{% endif %}{% if t.summary.total_points %} <span style="font-weight:400;color:#64748b;font-size:.85em;">({{ t.summary.total_points }} - {{ t.summary|twb_points }} TWB = {{ t.summary|net_points }} points)</span>{% endif %}</h6>
+            </div>
+            <div style="overflow-x:auto;">
+                <table class="pd-species-table">
+                    <thead>
+                        <tr>
+                            <th>CPCe Category</th>
+                            <th class="text-end">Points</th>
+                            <th class="text-end">Cover %</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for m in t.summary.major %}
+                        <tr>
+                            <td>{{ m.name }}</td>
+                            <td class="text-end">{{ m.points|default_if_none:"-" }}</td>
+                            <td class="text-end"><strong>{{ m.percent|floatformat:2 }}</strong></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% endif %}
+
+            {% if has_species_records %}
+            {% regroup t.species_data.all by depth as depth_groups %}
+            {% for depth_group in depth_groups %}
+            <div class="pd-depth-title" style="margin-top:1rem;margin-bottom:.75rem;">
+                <h6 style="{% if depth_group.grouper == 'shallow' %}color:#0ea5e9;{% elif depth_group.grouper == 'deep' %}color:#0d6efd;{% else %}color:#6c757d;{% endif %}">
+                    <i class="fas fa-table"></i> {{ depth_group.grouper|title }} Coral Life Forms ({{ depth_group.list|length }})
+                </h6>
+                {% with h=t.health %}
+                <span class="pd-health-badge" style="background:{{ h.color }}15;color:{{ h.color }};border:1px solid {{ h.color }}40;">
+                    <span style="width:6px;height:6px;border-radius:50%;background:{{ h.color }};"></span>
+                    HCC {{ h.label }} · {{ h.avg|floatformat:1 }}%
+                </span>
+                {% endwith %}
+                {% with d=t.diversity %}
+                <span class="pd-health-badge" style="background:{{ d.color }}15;color:{{ d.color }};border:1px solid {{ d.color }}40;">
+                    <span style="width:6px;height:6px;border-radius:50%;background:{{ d.color }};"></span>
+                    Diversity {{ d.label }} · {{ d.taus }} tau
+                </span>
+                {% endwith %}
+            </div>
+            <div style="overflow-x:auto;">
+                <table class="pd-species-table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Tau</th>
+                            <th>Family</th>
+                            <th class="text-end">Cover %</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for ts in depth_group.list %}
+                        <tr>
+                            <td>{{ forloop.counter }}</td>
+                            <td>{{ ts.species.display_sub_category }}</td>
+                            <td><span class="pd-contributor" style="margin:0;">{{ ts.species.display_major_category }}</span></td>
+                            <td class="text-end"><strong>{{ ts.cover }}</strong></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% endfor %}
+            {% endif %}
+
+            {% if user.is_authenticated and t.cpce_files.all %}
+            <details class="pd-cpc-list mt-2">
+                <summary><i class="fas fa-file-alt"></i> Review {{ t.cpce_files.count }} CPCe .cpc files</summary>
+                <ol>
+                    {% for f in t.cpce_files.all %}
+                    <li><a href="{% url 'transect_cpce_cpc_preview' f.id %}" target="_blank" rel="noopener">{{ f.name|default:f.file.name }}</a></li>
+                    {% endfor %}
+                </ol>
+            </details>
+            {% endif %}
+        </div>
+    </div>
+    {% endfor %}
+
+    <!-- Parsed species (if no DB records) -->
+    {% if not has_species_records and parsed_species %}
+    <div class="pd-card">
+        <div class="pd-card-header">
+            <i class="fas fa-file-excel"></i>
+            <h6>Parsed Coral Life Forms from Excel Files</h6>
+        </div>
+        <div class="pd-card-body">
+            {% regroup parsed_species by transect_number as parsed_transect_groups %}
+            {% for transect_group in parsed_transect_groups %}
+            <div class="pd-depth-title" style="{% if not forloop.first %}margin-top:1rem;{% endif %}margin-bottom:.75rem;">
+                <h6 style="color:#0d6efd;">
+                    <i class="fas fa-table"></i> Transect {{ transect_group.grouper }} Coral Life Forms ({{ transect_group.list|length }})
+                    <span class="pd-badge pd-badge-pending" style="margin-left:.4rem;">{{ transect_group.list.0.depth }}</span>
+                </h6>
+            </div>
+            <div style="overflow-x:auto;">
+                <table class="pd-species-table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Tau</th>
+                            <th>Family</th>
+                            <th class="text-end">Cover %</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for sp in transect_group.list %}
+                        <tr>
+                            <td>{{ forloop.counter }}</td>
+                            <td>{{ sp.display_sub_category }}</td>
+                            <td><span class="pd-contributor" style="margin:0;">{{ sp.display_major_category }}</span></td>
+                            <td class="text-end"><strong>{{ sp.cover|floatformat:1 }}</strong></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    {% if not has_species_records and not parsed_species %}
+    <div class="pd-card">
+        <div class="pd-card-body">
+            <div class="pd-empty">
+                <i class="fas fa-info-circle"></i>
+                No tau data available for this assessment.
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if detail_role %}{% include 'includes/assessment_detail_actions.html' %}{% endif %}
+</div>
+
+<script src="/static/vendor/leaflet/leaflet.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    var transectData = [
+        {% for t in transects %}
+        {
+            num: {{ t.transect_number }},
+            depth: '{{ t.depth }}',
+            sLat: {{ t.start_lat|default:"null" }},
+            sLng: {{ t.start_lng|default:"null" }},
+            eLat: {{ t.end_lat|default:"null" }},
+            eLng: {{ t.end_lng|default:"null" }},
+            len: {{ t.length|default:"null" }}
+        }{% if not forloop.last %},{% endif %}
+        {% endfor %}
+    ];
+
+    var mapEl = document.getElementById('transectMap');
+    if (!mapEl) return;
+    var map = L.map(mapEl, {minZoom: 5, maxZoom: 18}).setView([6.1164, 125.3125], 11);
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ, USGS',
+        maxZoom: 18, maxNativeZoom: 16
+    }).addTo(map);
+
+    var muniBoundary = {{ municipality_boundary|safe }};
+    var brgyBoundary = {{ barangay_boundary|safe }};
+    var muniLayer = null, brgyLayer = null;
+    if (muniBoundary) {
+        muniLayer = L.geoJSON(muniBoundary, {
+            style: { color: '#0f766e', weight: 1.6, opacity: 0.85, fillColor: '#14b8a6', fillOpacity: 0.05, dashArray: '6,5' }
+        }).addTo(map).bindPopup('<b>Municipality boundary</b><br>{{ assessment.municipality.name|escapejs }}');
+    }
+    if (brgyBoundary) {
+        brgyLayer = L.geoJSON(brgyBoundary, {
+            style: { color: '#b45309', weight: 2.4, opacity: 0.95, fillColor: '#f59e0b', fillOpacity: 0.12 }
+        }).addTo(map).bindPopup('<b>Barangay boundary</b><br>{{ assessment.barangay.name|escapejs }}');
+    }
+
+    function makeIcon(color, num) {
+        return L.divIcon({
+            className: '',
+            html: '<div style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:' + color + ';color:#fff;font-size:11px;font-weight:700;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);line-height:1;">' + num + '</div>',
+            iconSize: [26, 26],
+            iconAnchor: [13, 13]
+        });
+    }
+
+    function zoomToTransect(t) {
+        var pts = [];
+        if (t.sLat && t.sLng && t.eLat && t.eLng) {
+            pts.push([t.sLat, t.sLng], [t.eLat, t.eLng]);
+        }
+        var b = pts.length ? L.latLngBounds(pts) : null;
+        if (b) {
+            map.fitBounds(b, {padding: [70, 70], maxZoom: 18});
+        }
+    }
+
+    function depthColor(depth) {
+        if (depth === 'deep') return '#2563eb';
+        if (depth === 'na') return '#6c757d';
+        return '#06b6d4';
+    }
+
+    function depthLabel(depth) {
+        if (depth === 'deep') return 'Deep';
+        if (depth === 'na') return 'N/A';
+        return 'Shallow';
+    }
+
+    var bounds = [];
+    transectData.forEach(function(t) {
+        if (t.sLat && t.sLng && t.eLat && t.eLng) {
+            var color = depthColor(t.depth);
+            var label = depthLabel(t.depth);
+            var popup = 'Transect ' + t.num + ' — ' + label + (t.len ? ' (' + t.len + ' m)' : '');
+            L.polyline([[t.sLat, t.sLng], [t.eLat, t.eLng]], {color: color, weight: 4, opacity: 0.9}).addTo(map).bindPopup(popup).on('click', function(){ zoomToTransect(t); });
+            L.marker([t.sLat, t.sLng], {icon: makeIcon(color, 'S' + t.num)}).addTo(map).bindPopup('T' + t.num + ' ' + label + ' Start').on('click', function(){ zoomToTransect(t); });
+            L.marker([t.eLat, t.eLng], {icon: makeIcon(color, 'E' + t.num)}).addTo(map).bindPopup('T' + t.num + ' ' + label + ' End').on('click', function(){ zoomToTransect(t); });
+            bounds.push([t.sLat, t.sLng], [t.eLat, t.eLng]);
+        }
+    });
+
+    var hasTransects = bounds.length > 0;
+    if (hasTransects) {
+        // Zoom tightly to the transects so they're easy to spot.
+        map.fitBounds(L.latLngBounds(bounds), {padding: [80, 80], maxZoom: 17});
+    } else {
+        // No transect coordinates: fall back to the barangay, then the municipality.
+        var fb = null;
+        if (brgyLayer) { try { fb = brgyLayer.getBounds(); } catch (e) { fb = null; } }
+        if ((!fb || !fb.isValid()) && muniLayer) { try { fb = muniLayer.getBounds(); } catch (e) { fb = null; } }
+        if (fb && fb.isValid()) {
+            map.fitBounds(fb, {padding: [40, 40], maxZoom: 13});
+        }
+    }
+
+    document.querySelectorAll('[data-transect-zoom]').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            var num = Number(this.getAttribute('data-transect-zoom'));
+            var t = transectData.filter(function(x) { return x.num === num; })[0];
+            if (t) {
+                zoomToTransect(t);
+                mapEl.scrollIntoView({behavior: 'smooth', block: 'center'});
+            }
+        });
+    });
+});
+</script>
