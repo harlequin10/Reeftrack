@@ -13,7 +13,7 @@ Expects: transect (with review_* attributes attached in the view), idx (unique c
     <div style="padding:0.85rem;">
         <div class="d-flex flex-wrap gap-2 mb-2">
             <span class="badge {% if transect.cpc_files_exact %}bg-success{% else %}bg-danger{% endif %}">
-                <i class="fas fa-file-alt"></i> {{ transect.cpc_file_count }}/50 .cpc
+                <i class="fas fa-file-alt"></i> {{ transect.cpc_file_count }} .cpc · 50 minimum
             </span>
             <span class="badge bg-secondary"><i class="fas fa-circle-dot"></i>
                 {% if transect.summary.major %}{{ transect.cpc_points_total }} - {{ transect.summary|twb_points }} TWB = {{ transect.summary|net_points }} points{% else %}{{ transect.cpc_points_total }} points{% endif %}
@@ -27,7 +27,7 @@ Expects: transect (with review_* attributes attached in the view), idx (unique c
         {% if not transect.cpc_files_exact %}
         <div class="alert alert-danger py-2 small mb-2" style="font-size:0.82rem;">
             <i class="fas fa-exclamation-triangle"></i>
-            This transect has <strong>{{ transect.cpc_file_count }}/50</strong> CPCe <code>.cpc</code> files. Exactly 50 are required before approval.
+            This transect has <strong>{{ transect.cpc_file_count }}</strong> CPCe <code>.cpc</code> files. <strong>50 or more</strong> are required before approval.
         </div>
         {% endif %}
 
@@ -63,11 +63,11 @@ Expects: transect (with review_* attributes attached in the view), idx (unique c
                     loading="lazy"
                     style="width:100%;height:640px;border:1px solid #e5e7eb;border-radius:8px;background:#f8fafc;"></iframe>
             {% endwith %}
-            <div class="form-text">Use <strong>Prev / Next</strong> or the list above to move through the 50 source photos and their CPCe markers.</div>
+            <div class="form-text">Use <strong>Prev / Next</strong> or the list above to move through all source photos and their CPCe markers.</div>
         </div>
         {% else %}
         <div class="alert alert-warning py-2 small mb-0" style="font-size:0.82rem;">
-            <i class="fas fa-exclamation-triangle"></i> No CPCe <code>.cpc</code> files uploaded for this transect.
+            <i class="fas fa-exclamation-triangle"></i> No CPCe <code>.cpc</code> + matching original image pairs to show.
         </div>
         {% endif %}
 

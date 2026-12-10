@@ -413,11 +413,11 @@
                                                 </label>
                                                 <div class="form-text mb-1">
                                                     {% if block.cpce_count %}
-                                                        Current: <strong class="{% if block.cpce_count == 50 %}text-success{% else %}text-danger{% endif %}">{{ block.cpce_count }}/50</strong> .cpc files
+                                                        Current: <strong class="{% if block.cpce_count >= 50 %}text-success{% else %}text-danger{% endif %}">{{ block.cpce_count }}</strong> .cpc files · 50 minimum
                                                         {% if block.cpce_image_count %}&middot; {{ block.cpce_image_count }} original image{{ block.cpce_image_count|pluralize }}{% endif %}.
-                                                        {% if block.cpce_count == 50 %}Leave empty to keep them, or select exactly 50 files to replace the whole set.{% else %}Upload a set of exactly 50 .cpc files.{% endif %}
+                                                        {% if block.cpce_count >= 50 %}Leave empty to keep them, or select 50 or more files to replace the whole set.{% else %}Upload 50 or more .cpc files.{% endif %}
                                                     {% else %}
-                                                        Upload exactly <strong>50 CPCe <code>.cpc</code> files</strong> for this transect.
+                                                        Upload <strong>50 or more CPCe <code>.cpc</code> files</strong> for this transect.
                                                     {% endif %}
                                                 </div>
                                                 {% if block.cpce_names %}
@@ -439,7 +439,7 @@
                                                 </label>
                                                 <input type="file" class="form-control form-control-sm rt-upload-tile"
                                                        name="{{ block.key }}_cpce_images" accept=".jpg,.jpeg,.png" multiple>
-                                                <div class="form-text">Optional. Upload the source photos (e.g. <code>PA280381.JPG</code>) so each <code>.cpc</code> can show its photo with the CPCe point overlay. Matched by filename.</div>
+                                                <div class="form-text">At least 50 matching <code>.cpc</code> + original image pairs are required; extra images are okay. Leave empty if 50 matching pairs are already attached; otherwise add matching originals. Matched by base filename.</div>
                                                 <ul class="small mb-0 mt-1" data-cpce-img-selected style="max-height:140px;overflow:auto;"></ul>
                                             </div>
                                         </div>
@@ -540,7 +540,7 @@
                                         <label class="form-label small fw-bold mt-3">
                                             <i class="fas fa-file-alt text-success me-1"></i>CPCe Source Files (.cpc)
                                         </label>
-                                        <div class="form-text mb-1">Upload exactly <strong>50 CPCe <code>.cpc</code> files</strong> for this transect.</div>
+                                        <div class="form-text mb-1">Upload <strong>50 or more CPCe <code>.cpc</code> files</strong> for this transect.</div>
                                         <input type="file" class="form-control form-control-sm rt-upload-tile"
                                                name="__KEY___cpce_cpc" accept=".cpc" multiple>
                                         <div class="mt-1">
@@ -553,7 +553,7 @@
                                         </label>
                                         <input type="file" class="form-control form-control-sm rt-upload-tile"
                                                name="__KEY___cpce_images" accept=".jpg,.jpeg,.png" multiple>
-                                        <div class="form-text">Optional. Upload the source photos so each <code>.cpc</code> can show its photo with the CPCe point overlay.</div>
+                                        <div class="form-text">At least 50 matching <code>.cpc</code> + original image pairs are required; extra images are okay. Matched by base filename.</div>
                                         <ul class="small mb-0 mt-1" data-cpce-img-selected style="max-height:140px;overflow:auto;"></ul>
                                     </div>
                                 </div>
@@ -1264,8 +1264,8 @@ document.addEventListener('change', function (e) {
         var countEl = block.querySelector('[data-cpc-count]');
         var n = files.length;
         if (countEl) {
-            countEl.textContent = n ? (n + ' of 50 selected' + (n === 50 ? ' — ok' : '')) : '';
-            countEl.style.color = (n === 50) ? '#15803d' : (n ? '#b45309' : '');
+            countEl.textContent = n ? (n + ' selected' + (n >= 50 ? ' — ok' : '; need at least 50')) : '';
+            countEl.style.color = (n >= 50) ? '#15803d' : (n ? '#b45309' : '');
         }
         fill(block.querySelector('[data-cpc-selected]'), files, function (f) { return f.name; });
     } else if (/_cpce_images$/.test(name)) {

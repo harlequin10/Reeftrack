@@ -343,12 +343,12 @@
                                 </div>
                             </div>
 
-                            <!-- CPCe .cpc source files + original images -->
-                            {% if t.cpce_cpc_filenames %}
-                            <h6 class="text-secondary mt-3"><i class="fas fa-file-alt"></i> CPCe `.cpc` Source Files <span class="badge bg-secondary">{{ t.cpce_cpc_filenames|length }}/50</span></h6>
-                            <details class="mb-2"><summary class="small fw-bold">Show {{ t.cpce_cpc_filenames|length }} `.cpc`</summary>
+                            <!-- CPCe `.cpc` + matching original image pairs -->
+                            {% if t.viewable_cpce_files %}
+                            <h6 class="text-secondary mt-3"><i class="fas fa-file-alt"></i> CPCe `.cpc` + Image Pairs <span class="badge bg-secondary">{{ t.viewable_cpce_files|length }} shown</span></h6>
+                            <details class="mb-2"><summary class="small fw-bold">Show {{ t.viewable_cpce_files|length }} `.cpc` + image{{ t.viewable_cpce_files|length|pluralize }}</summary>
                                 <ol class="small mb-0 mt-1" style="max-height:180px;overflow:auto;">
-                                    {% for name in t.cpce_cpc_filenames %}<li><a href="{% url 'pending_cpce_cpc_preview' forloop.parentloop.counter0 forloop.counter0 %}" target="_blank" rel="noopener">{{ name }}</a> <a class="small" href="{% url 'pending_cpce_cpc_view' forloop.parentloop.counter0 forloop.counter0 %}" target="_blank" rel="noopener">(raw)</a></li>{% endfor %}
+                                    {% for item in t.viewable_cpce_files %}<li><a href="{% url 'pending_cpce_cpc_preview' forloop.parentloop.counter0 item.idx %}" target="_blank" rel="noopener">{{ item.name }}</a> <a class="small" href="{% url 'pending_cpce_cpc_view' forloop.parentloop.counter0 item.idx %}" target="_blank" rel="noopener">(raw)</a></li>{% endfor %}
                                 </ol>
                             </details>
                             {% endif %}

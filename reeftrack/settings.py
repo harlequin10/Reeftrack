@@ -221,7 +221,7 @@ CSRF_COOKIE_SAMESITE = 'Lax'
 # File upload limits (bytes)
 FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024   # 10 MB — files above this go to temp disk
 DATA_UPLOAD_MAX_MEMORY_SIZE = 25 * 1024 * 1024    # 25 MB — max POST body
-# 50 CPCe `.cpc` + optional original images + Excel per transect.
+# 50+ CPCe `.cpc` + optional original images + Excel per transect.
 DATA_UPLOAD_MAX_NUMBER_FILES = 1000
 
 # Login/Logout URLs

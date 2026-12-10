@@ -296,10 +296,10 @@ body{visibility:visible!important;opacity:1!important;overflow:hidden!important;
       </div>
     </div>
     <div class="rt-dash-card">
-      <div class="rt-dash-card-h"><i class="fas fa-chart-line"></i> Coral Cover Trends</div>
+      <div class="rt-dash-card-h"><i class="fas fa-chart-bar"></i> Coral Cover Trends</div>
       <div class="rt-dash-card-b">
         <div class="rt-dash-chartbox"><canvas id="trendChart"></canvas></div>
-        <div class="rt-dash-trendnote" id="trendInfo"><i class="fas fa-chart-line"></i> Loading...</div>
+        <div class="rt-dash-trendnote" id="trendInfo"><i class="fas fa-chart-bar"></i> Loading...</div>
       </div>
     </div>
     <div class="rt-dash-card">
@@ -355,6 +355,9 @@ var _latestProv=null;
 var _provsWithData={};
 var _provData=[];
 var _geoM={},_geoB={},_geoBLoaded={};
+var _selectedBoundaryLayers=[];   // currently glowing rendered boundary
+var _renderedBoundaryLayers={};   // rendered boundary per barangay id
+var _renderedBoundaryStyles={};   // original rendered style per barangay id
 function cacheGeoMunis(ms){if(!ms)return;ms.forEach(function(m){if(m&&m.id!=null)_geoM[String(m.id)]={id:m.id,name:m.name,province_id:m.province_id,lat:m.latitude,lng:m.longitude,boundary:m.boundary};});}
 function cacheGeoBrgys(bs){if(!bs)return;bs.forEach(function(b){if(b&&b.id!=null)_geoB[String(b.id)]={id:b.id,name:b.name,municipality_id:b.municipality_id,lat:b.latitude,lng:b.longitude,boundary:b.boundary};});}
 function ensureBrgyGeo(mid,cb){
@@ -365,6 +368,7 @@ function ensureBrgyGeo(mid,cb){
     .catch(function(){_geoBLoaded[String(mid)]=true;cb();});
 }
 var HC={excellent:'#16a34a',good:'#2563eb',fair:'#d97706',poor:'#dc2626'};
+var BRGY_BASE='#0E7C86';
 
 document.addEventListener('DOMContentLoaded',function(){
   try{init();}catch(err2){console.error('Dashboard init failed:',err2);var el=document.getElementById('dashMap');if(el){el.classList.remove('rt-map-loading');el.innerHTML='<div style="display:flex;align-items:center;justify-content:center;height:100%;background:#f1f5f9;border-radius:8px;"><div style="text-align:center;padding:2rem;"><i class="fas fa-exclamation-triangle" style="font-size:2rem;color:#d97706;margin-bottom:1rem;display:block;"></i><p style="color:#475569;margin:0;">Unable to load the map. Please check your internet connection and reload the page.</p></div></div>';}}
@@ -546,16 +550,20 @@ function drawBds(scp){
   var muni=scp.municipality_id||(mnEl?mnEl.value:'all');
   var prov=scp.province_id||(pvEl?pvEl.value:'all');
   bdLayer.clearLayers();
+  _selectedBoundaryLayers=[];
+  _renderedBoundaryLayers={};
+  _renderedBoundaryStyles={};
   if(lblLayer)lblLayer.clearLayers();
   var styleMuniAll={color:'#0E7C86',weight:1.9,opacity:.9,fillColor:'#0E7C86',fillOpacity:.06};
   var styleMuni={color:'#0E7C86',weight:2.4,opacity:.95,fillColor:'#0E7C86',fillOpacity:.08};
   function drawGeom(geom,name,style,onClick){
-    if(!geom)return;
+    if(!geom)return null;
     try{
       var lyr=L.geoJSON(geom,{style:style,interactive:!!onClick});
       if(onClick)lyr.on('click',function(e){L.DomEvent.stopPropagation(e);onClick();});
       lyr.addTo(bdLayer);
-    }catch(e){}
+      return lyr;
+    }catch(e){return null;}
   }
   function muniGeom(id){
     var g=_geoM[String(id)];
@@ -572,17 +580,29 @@ function drawBds(scp){
   function drawBrgy(bx,weight){
     if(!bx||!bx.boundary)return;
     var hit=findBrgyInD(bx.id);
-    var col=(hit&&hit.b.lc&&HC[hit.b.lc])?HC[hit.b.lc]:'#0E7C86';
     var hasData=!!(hit&&hit.b.ac>0);
-    var st={color:col,weight:weight,opacity:.9,fillColor:col,fillOpacity:hasData?0.16:0.05};
-    drawGeom(bx.boundary,bx.name,st,function(){clickBrgy(bx.id);});
+    // Boundaries are never colored by coral health. Barangays with
+    // assessments are highlighted with a stronger outline + soft glow.
+    var st={color:BRGY_BASE,weight:hasData?3:1.6,opacity:hasData?1:.7,fillColor:BRGY_BASE,fillOpacity:hasData?0.12:0.035};
+    var rendered=drawGeom(bx.boundary,bx.name,st,function(){clickBrgy(bx.id);});
+    if(rendered){
+      rendered.__hasData=hasData;
+      _renderedBoundaryLayers[String(bx.id)]=rendered;
+      _renderedBoundaryStyles[String(bx.id)]=st;
+      if(hasData)setPathGlow(rendered,BRGY_BASE,'soft');
+    }
   }
   if(brgy&&brgy!=='all'){
     var bd=brgyGeom(brgy);
     if(bd){
       var hitf=findBrgyInD(bd.id);
-      var colf=(hitf&&hitf.b.lc&&HC[hitf.b.lc])?HC[hitf.b.lc]:'#0E7C86';
-      drawGeom(bd.boundary,bd.name,{color:colf,weight:2.4,opacity:.95,fillColor:colf,fillOpacity:.12},function(){clickBrgy(bd.id);});
+      var selStyle={color:BRGY_BASE,weight:3,opacity:1,fillColor:BRGY_BASE,fillOpacity:.12};
+      var selectedLayer=drawGeom(bd.boundary,bd.name,selStyle,function(){clickBrgy(bd.id);});
+      if(selectedLayer){
+        selectedLayer.__hasData=!!(hitf&&hitf.b.ac>0);
+        _renderedBoundaryLayers[String(bd.id)]=selectedLayer;
+        _renderedBoundaryStyles[String(bd.id)]=selStyle;
+      }
     }
   }else if(muni&&muni!=='all'){
     var md=muniGeom(muni);
@@ -642,20 +662,49 @@ function refreshBrgyLabels(){
   if(muni){(muni.b||[]).forEach(addBrgyCountLabel);}
 }
 
-function glowGeom(geom,color){
+function setPathGlow(lyr,color,mode){
+  if(!lyr)return;
+  var glow=mode==='strong'
+    ? 'drop-shadow(0 0 4px currentColor) drop-shadow(0 0 10px currentColor) drop-shadow(0 0 18px currentColor)'
+    : (mode==='soft' ? 'drop-shadow(0 0 2px currentColor) drop-shadow(0 0 6px currentColor)' : '');
+  var apply=function(path){
+    if(!path)return;
+    path.style.color=color||BRGY_BASE;
+    path.style.filter=glow;
+  };
+  if(lyr._path)apply(lyr._path);
+  if(lyr.eachLayer)lyr.eachLayer(function(child){apply(child._path);});
+}
+
+function glowGeom(geom,color,strong){
   if(!geom)return false;
   try{
-    hlLayer.clearLayers();
-    L.geoJSON(geom,{interactive:false,style:{color:color,weight:14,opacity:.16,fill:false,lineJoin:'round',lineCap:'round'}}).addTo(hlLayer);
-    L.geoJSON(geom,{interactive:false,style:{color:color,weight:4,opacity:.95,fillColor:color,fillOpacity:.06,lineJoin:'round'}}).addTo(hlLayer);
+    if(hlLayer)hlLayer.clearLayers();
+    // Clear only the glow; keep every boundary's own color untouched. Then
+    // re-apply the soft highlight to barangays that have assessments.
+    Object.keys(_renderedBoundaryLayers||{}).forEach(function(key){
+      var rendered=_renderedBoundaryLayers[key];if(!rendered)return;
+      var original=_renderedBoundaryStyles[key];
+      if(original&&rendered.setStyle)rendered.setStyle(original);
+      var clearPath=function(path){if(!path)return;path.style.filter='';path.style.color='';};
+      if(rendered._path)clearPath(rendered._path);
+      if(rendered.eachLayer)rendered.eachLayer(function(child){clearPath(child._path);});
+      if(rendered.__hasData)setPathGlow(rendered,BRGY_BASE,'soft');
+    });
+    var layers=_selectedBoundaryLayers||[];
+    var glowColor=color||BRGY_BASE;
+    // Do NOT change stroke/fill: the selected boundary keeps its own color.
+    layers.forEach(function(lyr){setPathGlow(lyr,glowColor,'strong');});
     return true;
   }catch(e){return false;}
 }
 
 function glowAt(latlng,color,altClass){
   hlLayer.clearLayers();
+  var c=color||'#f472b6';
   var cls='rt-glow-marker'+(altClass?' '+altClass:'');
-  var ic=L.divIcon({className:'',html:'<div class="'+cls+'"><span class="rt-glow-ring"></span><span class="rt-glow-dot"></span></div>',iconSize:[26,26],iconAnchor:[13,13]});
+  var html='<div class="'+cls+'"><span class="rt-glow-ring" style="border-color:'+c+'"></span><span class="rt-glow-dot" style="background:'+c+';box-shadow:0 0 0 3px '+c+'33"></span></div>';
+  var ic=L.divIcon({className:'',html:html,iconSize:[26,26],iconAnchor:[13,13]});
   L.marker(latlng,{icon:ic,interactive:false,zIndexOffset:1000}).addTo(hlLayer);
 }
 
@@ -664,8 +713,8 @@ function highlightLocation(kind,id){
   hlLayer.clearLayers();
   var color='#f472b6',geom=null,center=null,g=null;
   if(kind==='barangay'){
-    var hit=findBrgyInD(id);
-    color=(hit&&hit.b.lc&&HC[hit.b.lc])?HC[hit.b.lc]:'#0E7C86';
+    var st=_renderedBoundaryStyles[String(id)];
+    color=(st&&st.color)?st.color:BRGY_BASE;
     g=_geoB[String(id)];
     if(g){geom=g.boundary||null;if(g.lat&&g.lng)center=[g.lat,g.lng];}
     if(!geom&&!center){
@@ -684,7 +733,12 @@ function highlightLocation(kind,id){
     color='#0E7C86';
     (_provData||[]).forEach(function(p){if(String(p.id)===String(id))geom=p.boundary||null;});
   }
-  if(geom){glowGeom(geom,color);}
+  if(geom){
+    _selectedBoundaryLayers = kind==='barangay' && _renderedBoundaryLayers[String(id)]
+      ? [_renderedBoundaryLayers[String(id)]]
+      : [];
+    glowGeom(geom,color,kind==='barangay');
+  }
   else if(center){glowAt(center,color,color==='#0E7C86'?'rt-glow-teal':'');}
 }
 
@@ -987,7 +1041,6 @@ function autoDrillBrgy(bid){
       drawBds({barangay_id:bb.id});
       highlightLocation('barangay',bb.id);
       focusBrgy(bb);
-      if(showT)showBLines(bb);
     },250);
   },30);
 }
@@ -1025,6 +1078,7 @@ window.ZM=function(mid){
     updChartM(m);
     updScopeStats([m]);
     updHealth([m]);
+    if(showT)showLines();
   });
 };
 
@@ -1132,7 +1186,6 @@ function showBDetails(b,m){
   }
   el.innerHTML='<div class="rt-dash-bh"><div class="rt-dash-bn">'+esc(b.name)+'</div><div class="rt-dash-bmtag"><i class="fas fa-city"></i> '+esc(m.name)+', '+esc(m.province)+'</div></div>'+
     '<div class="rt-dash-dr"><span>🏝️ Latest coral cover</span><span class="rt-dash-badge" style="background:'+c+';color:#fff">'+(b.lcv!==null?b.lcv+'% ('+condText+')':'No data')+'</span></div>'+
-    '<div class="rt-dash-dr"><span>📊 Mean cover (all years)</span><span><strong>'+avgCover+'%</strong></span></div>'+
     '<div class="rt-dash-dr"><span>🧪 Total assessments</span><span><strong>'+b.ac+'</strong> surveys</span></div>'+
     '<div class="rt-dash-dr"><span>🐠 Coral tau found</span><span><strong>'+spCount+'</strong> tau</span></div>'+
     '<div class="rt-dash-dr"><span>📅 First assessment</span><span>'+esc(dates[0])+'</span></div>'+
@@ -1187,11 +1240,18 @@ function renderTlAList(){
   el.innerHTML=h;
 }
 
-function buildTimeline(b){
+function buildTimeline(b, preserveLines){
   var card=document.getElementById('timelineCard');
   var wrap=document.getElementById('tlWrap');
   var info=document.getElementById('tlInfo');
-  if(!b||!b.a||b.a.length===0){card.style.display='none';return;}
+  if(!b||!b.a||b.a.length===0){
+    card.style.display='none';
+    if(!preserveLines){
+      tLayer.clearLayers();
+      if(map.hasLayer(tLayer)&&!showT)map.removeLayer(tLayer);
+    }
+    return;
+  }
   var years={};
   b.a.forEach(function(a){var y=parseInt(a.d.split('-')[0]);if(!years[y])years[y]=0;years[y]++;});
   var yl=Object.keys(years).sort(Number);
@@ -1212,8 +1272,22 @@ function buildTimeline(b){
     h+='<span class="tl-yr" data-year="'+y+'" onclick="pickTlYear('+y+')">'+y+' ('+years[y]+')</span>';
   });
   wrap.innerHTML=h;
-  tLayer.clearLayers();
-  info.textContent='Select a year or range to view transects';
+  // Callers that render transects first pass preserveLines=true. Other
+  // barangay-selection paths keep the original clear-and-render behavior.
+  if(!preserveLines){
+    tLayer.clearLayers();
+    if(showT){
+      // The transect toggle is on: re-render the latest transects for the
+      // selected barangay instead of leaving the layer empty.
+      showBLines(b);
+      info.textContent='Showing latest transects';
+    }else{
+      if(map.hasLayer(tLayer))map.removeLayer(tLayer);
+      info.textContent='Select a year or range to view transects';
+    }
+  }else{
+    info.textContent='Select a year or range to view transects';
+  }
   _tlFiltered=null;_tlPage=0;
   document.getElementById('tlAList').innerHTML='';
 }
@@ -1276,13 +1350,16 @@ function showBLinesYear(b,year,from,to){
 }
 
 function showLines(){
-  tLayer.clearLayers();if(!showT)return;map.addLayer(tLayer);
+  tLayer.clearLayers();
+  if(!showT){if(map.hasLayer(tLayer))map.removeLayer(tLayer);return;}
+  map.addLayer(tLayer);
   if(selBrgy){
     var sorted=selBrgy.a.slice().sort(function(x,y){return new Date(y.d)-new Date(x.d);});
     if(sorted.length>0){sorted[0].tr.forEach(function(t){drawLine(t,sorted[0],selBrgy.name);});}
     return;
   }
-  D.m.forEach(function(m){m.b.forEach(function(b){
+  var scope=selMuni?[selMuni]:D.m;
+  scope.forEach(function(m){m.b.forEach(function(b){
     var sorted=b.a.slice().sort(function(x,y){return new Date(y.d)-new Date(x.d);});
     if(sorted.length>0){sorted[0].tr.forEach(function(t){drawLine(t,sorted[0],b.name);});}
   });});
@@ -1291,16 +1368,76 @@ function showLines(){
 function depthLabel(hc){return hc&&hc.label?hc.label.charAt(0).toUpperCase()+hc.label.slice(1):'No data';}
 function fmtDate(s){var p=String(s).split('-');var m=['January','February','March','April','May','June','July','August','September','October','November','December'];return p.length===3?m[parseInt(p[1],10)-1]+' '+parseInt(p[2],10)+', '+p[0]:String(s);}
 function titleCase(s){return s?String(s).charAt(0).toUpperCase()+String(s).slice(1):'N/A';}
+function licuananCategoryKey(v){
+  var n=parseFloat(v);
+  if(isNaN(n))return '';
+  if(n>44)return 'A';
+  if(n>33)return 'B';
+  if(n>22)return 'C';
+  return 'D';
+}
+function licuananCoralHealth(v){
+  var key=licuananCategoryKey(v);
+  return key?'Category '+key:'Not rated';
+}
+var LICUANAN_CATEGORY_COLORS={A:'#16a34a',B:'#2563eb',C:'#d97706',D:'#dc2626','':'#6b7280'};
+function licuananCategoryColor(v){
+  return LICUANAN_CATEGORY_COLORS[licuananCategoryKey(v)]||'#6b7280';
+}
+
 function drawLine(t,a,bn){
+  function hasVal(v){return v!==null&&typeof v!=='undefined'&&v!=='';}
   var sHC=t.sh||null;
-  var dHC=t.dh||null;
+  var dHC=t.dh||t.sh||null;
   var scc=HC[sHC&&sHC.label?sHC.label:null]||'#6b7280';
-  var dcc=HC[dHC&&dHC.label?dHC.label:null]||'#6b7280';
+  var dcc=HC[dHC&&dHC.label?dHC.label:null]||scc;
   var sCnt=sHC&&sHC.avg!==null?sHC.avg:'—';
   var dCnt=dHC&&dHC.avg!==null?dHC.avg:'—';
-  var sPop='— Shallow<br><b>Length:</b> '+t.sl+' m'+(t.sd?'<br><b>Depth:</b> '+t.sd+' m':'')+'<br><b>Date:</b> '+bn+' · '+fmtDate(a.d)+'<br><b>Condition:</b> <span style="color:'+scc+';font-weight:700">'+titleCase(a.c)+'</span><br><b>Average Coral Cover:</b> '+sCnt+'%<br><b>Tau:</b> '+t.sc;
-  var dPop='— Deep<br><b>Length:</b> '+t.dl+' m'+(t.dd?'<br><b>Depth:</b> '+t.dd+' m':'')+'<br><b>Date:</b> '+bn+' · '+fmtDate(a.d)+'<br><b>Condition:</b> <span style="color:'+dcc+';font-weight:700">'+titleCase(a.c)+'</span><br><b>Average Coral Cover:</b> '+dCnt+'%<br><b>Tau:</b> '+t.sc;
-  if(t.s.s&&t.s.e){
+  var sCoralHealth=(sHC&&sHC.category)||licuananCoralHealth(sCnt);
+  var dCoralHealth=(dHC&&dHC.category)||licuananCoralHealth(dCnt);
+
+  // ---- Current model: exactly one Shallow / Deep / N/A transect line. ----
+  // Backend sends t.s (start/end) + t.depth; legacy t.d means two-depth data.
+  if (t.d === null || typeof t.d === 'undefined') {
+    var one=t.s||null;
+    if(!one||!one.s||!one.e)return;
+
+    var depth=t.depth||'shallow';
+    var isDeep=depth==='deep';
+    var depthLabel=depth==='deep'?'Deep':(depth==='na'?'N/A':'Shallow');
+    var color=isDeep?dcc:scc;
+    var mainOpacity=isDeep?0.55:0.92;
+    var glowOpacity=isDeep?0.12:0.2;
+    var dashArray=isDeep?'10,7':null;
+    var cnt=sCnt!==null&&sCnt!=='—'?sCnt:dCnt;
+    var lengthBit=hasVal(t.sl)?'<br><b>Length:</b> '+t.sl+' m':'';
+    var depthBit=hasVal(t.sd)?'<br><b>Depth:</b> '+t.sd+' m':'';
+    var pop='— '+depthLabel+lengthBit+depthBit+
+      '<br><b>Date:</b> '+fmtDate(a.d)+
+      '<br><b>Condition:</b> <span style="color:'+color+';font-weight:700">'+sCoralHealth+'</span>'+
+      '<br><b>Average Coral Cover:</b> '+cnt+'%<br><b>Tau:</b> '+t.sc;
+    var popClass=isDeep?'rt-dash-ttl-d':'rt-dash-ttl-s';
+
+    var singleGlow=L.polyline([one.s,one.e],{color:color,weight:8,opacity:glowOpacity,smoothFactor:1,lineCap:'round'});
+    tLayer.addLayer(singleGlow);
+    var single=L.polyline([one.s,one.e],{color:color,weight:4,opacity:mainOpacity,smoothFactor:1,lineCap:'round',dashArray:dashArray});
+    single.bindTooltip('<b>Transect '+t.n+' '+pop,{direction:'center',className:popClass,sticky:true});
+    single.bindPopup('<div class="rt-dash-pop"><b>Transect '+t.n+' '+pop+'<br><button onclick="window.SA('+a.id+')">View Assessment</button></div>');
+    tLayer.addLayer(single);
+
+    var start=L.circleMarker(one.s,{radius:4,fillColor:'#8b5cf6',color:'#fff',weight:1.5,fillOpacity:1});
+    start.bindTooltip('Start · '+one.s[0].toFixed(5)+', '+one.s[1].toFixed(5),{direction:'top',offset:[0,-6]});
+    tLayer.addLayer(start);
+    var end=L.circleMarker(one.e,{radius:4,fillColor:'#f472b6',color:'#fff',weight:1.5,fillOpacity:1});
+    end.bindTooltip('End · '+one.e[0].toFixed(5)+', '+one.e[1].toFixed(5),{direction:'bottom',offset:[0,6]});
+    tLayer.addLayer(end);
+    return;
+  }
+
+  // ---- Backwards compatibility: legacy shallow + deep transects. ----
+  var sPop='— Shallow'+(hasVal(t.sl)?'<br><b>Length:</b> '+t.sl+' m':'')+(hasVal(t.sd)?'<br><b>Depth:</b> '+t.sd+' m':'')+'<br><b>Date:</b> '+bn+' · '+fmtDate(a.d)+'<br><b>Condition:</b> <span style="color:'+scc+';font-weight:700">'+sCoralHealth+'</span><br><b>Average Coral Cover:</b> '+sCnt+'%<br><b>Tau:</b> '+t.sc;
+  var dPop='— Deep'+(hasVal(t.dl)?'<br><b>Length:</b> '+t.dl+' m':'')+(hasVal(t.dd)?'<br><b>Depth:</b> '+t.dd+' m':'')+'<br><b>Date:</b> '+bn+' · '+fmtDate(a.d)+'<br><b>Condition:</b> <span style="color:'+dcc+';font-weight:700">'+dCoralHealth+'</span><br><b>Average Coral Cover:</b> '+dCnt+'%<br><b>Tau:</b> '+t.sc;
+  if(t.s && t.s.s&&t.s.e){
     var glow=L.polyline([t.s.s,t.s.e],{color:scc,weight:8,opacity:.2,smoothFactor:1,lineCap:'round'});
     tLayer.addLayer(glow);
     var sl=L.polyline([t.s.s,t.s.e],{color:scc,weight:4,opacity:.92,smoothFactor:1,lineCap:'round'});
@@ -1314,7 +1451,7 @@ function drawLine(t,a,bn){
     ep2.bindTooltip('End · '+t.s.e[0].toFixed(5)+', '+t.s.e[1].toFixed(5),{direction:'bottom',offset:[0,6]});
     tLayer.addLayer(ep2);
   }
-  if(t.d.s&&t.d.e){
+  if(t.d && t.d.s&&t.d.e){
     var dglow=L.polyline([t.d.s,t.d.e],{color:dcc,weight:8,opacity:.12,smoothFactor:1,lineCap:'round'});
     tLayer.addLayer(dglow);
     var dl=L.polyline([t.d.s,t.d.e],{color:dcc,weight:4,opacity:.55,smoothFactor:1,lineCap:'round',dashArray:'10,7'});
@@ -1402,6 +1539,7 @@ function backToMuni(){
   updChart(D.t);
   updStats(D.s);
   updHealth(D.m);
+  if(showT)showLines();
 }
 
 function filterBrgyAssessments(year){
@@ -1494,18 +1632,25 @@ function updChart(td){
   var lb=td.map(function(d){return d.year.toString();});
   var vl=td.map(function(d){return d.avg_cover;});
   var ct=td.map(function(d){return d.count;});
+  var barColors=vl.map(licuananCategoryColor);   // Licuanan Category A/B/C/D colors
+  var tooltipCallbacks={
+    label:function(c){return'Avg: '+c.raw+'% ('+ct[c.dataIndex]+' assessments)';},
+    afterLabel:function(c){return licuananCoralHealth(c.raw);}
+  };
   if(chart){
     chart.data.labels=lb;chart.data.datasets[0].data=vl;
-    chart.options.plugins.tooltip.callbacks={label:function(c){return'Avg: '+c.raw+'% ('+ct[c.dataIndex]+' assessments)';}};
+    chart.data.datasets[0].backgroundColor=barColors;
+    chart.data.datasets[0].borderColor=barColors;
+    chart.options.plugins.tooltip.callbacks=tooltipCallbacks;
     chart.update();
   }else{
     chart=new Chart(document.getElementById('trendChart'),{
-      type:'line',data:{labels:lb,datasets:[{label:'Avg Cover %',data:vl,borderColor:'#0E7C86',backgroundColor:'rgba(14,124,134,.1)',fill:true,tension:.3,pointRadius:4,pointBackgroundColor:'#0E7C86'}]},
-      options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:function(c){return'Avg: '+c.raw+'% ('+ct[c.dataIndex]+' assessments)';}}}},scales:{y:{beginAtZero:true,max:100,title:{display:true,text:'Cover %'}},x:{title:{display:true,text:'Year'}}}}
+      type:'bar',data:{labels:lb,datasets:[{label:'Avg Cover %',data:vl,borderColor:barColors,backgroundColor:barColors,borderWidth:1,borderRadius:4,maxBarThickness:42}]},
+      options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:tooltipCallbacks}},scales:{y:{beginAtZero:true,max:100,title:{display:true,text:'Cover %'}},x:{title:{display:true,text:'Year'}}}}
     });
   }
   var tot=ct.reduce(function(a,b){return a+b;},0);
-  document.getElementById('trendInfo').innerHTML='<i class="fas fa-chart-line"></i> '+tot+' assessment(s) across '+lb.length+' year(s)';
+  document.getElementById('trendInfo').innerHTML='<i class="fas fa-chart-bar"></i> '+tot+' assessment(s) across '+lb.length+' year(s)';
 }
 
 function updChartM(m){
@@ -1538,9 +1683,10 @@ window.ZB=function(mid,bid){
     var b=null;m.b.forEach(function(x){if(x.id===bid)b=x;});
     if(!b)return;
     selBrgy=b;showBDetails(b,m);
+    highlightLocation('barangay',b.id);
     syncFilters(m.province_id,m.id,b.id);
     focusBrgy(b);
-    showBLines(b);buildTimeline(b);
+    showBLines(b);buildTimeline(b, true);
   },400);
 };
 }catch(err){

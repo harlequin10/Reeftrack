@@ -269,15 +269,15 @@
                     </div>
                     <div class="col-md-6">
                         <!-- CPCe files line, matching upload preview + our review info -->
-                        <div class="rt-health-box" style="border-left-color:{% if block.cpce_count == 50 %}#15803d{% else %}#dc2626{% endif %};">
+                        <div class="rt-health-box" style="border-left-color:{% if block.cpce_count >= 50 %}#15803d{% else %}#dc2626{% endif %};">
                             <div>
                                 <div class="rt-stat-label">CPCe <code>.cpc</code> files</div>
-                                <div class="rt-health-cover" style="color:{% if block.cpce_count == 50 %}#15803d{% else %}#dc2626{% endif %};">
-                                    {{ block.cpce_count }}/50
+                                <div class="rt-health-cover" style="color:{% if block.cpce_count >= 50 %}#15803d{% else %}#dc2626{% endif %};">
+                                    {{ block.cpce_count }} · 50 min
                                 </div>
                             </div>
                             <div class="rt-health-badge"
-                                 style="background:{% if block.cpce_count == 50 %}#15803d{% else %}#dc2626{% endif %}15;color:{% if block.cpce_count == 50 %}#15803d{% else %}#dc2626{% endif %};border:1px solid {% if block.cpce_count == 50 %}#15803d{% else %}#dc2626{% endif %}40;">
+                                 style="background:{% if block.cpce_count >= 50 %}#15803d{% else %}#dc2626{% endif %}15;color:{% if block.cpce_count >= 50 %}#15803d{% else %}#dc2626{% endif %};border:1px solid {% if block.cpce_count >= 50 %}#15803d{% else %}#dc2626{% endif %}40;">
                                 {% if block.cpce_replaced %}<i class="fas fa-refresh"></i> replacing{% else %}<i class="fas fa-lock"></i> kept{% endif %}
                             </div>
                         </div>
@@ -287,31 +287,28 @@
                     </div>
                 </div>
 
-                <!-- CPCe `.cpc` source files + original images -->
-                {% if block.cpce_names_display %}
-                <h6 class="text-secondary mt-3"><i class="fas fa-file-alt"></i> CPCe <code>.cpc</code> Source Files <span class="badge bg-secondary">{{ block.cpce_count }}/50</span></h6>
+                <!-- CPCe `.cpc` + matching original image pairs -->
+                {% if block.viewable_cpce_files %}
+                <h6 class="text-secondary mt-3"><i class="fas fa-file-alt"></i> CPCe <code>.cpc</code> + Image Pairs <span class="badge bg-secondary">{{ block.viewable_cpce_files|length }} shown</span></h6>
                 <div class="small text-muted mb-1">
                     {% if block.cpce_replaced %}<span class="text-success">Replacing with newly uploaded set.</span>{% else %}Existing files kept.{% endif %}
                     Click a file to view its photo + CPCe markers; <em>(raw)</em> opens the <code>.cpc</code> text.
                 </div>
-                <details class="mb-2" open><summary class="small fw-bold">Show {{ block.cpce_names_display|length }} <code>.cpc</code></summary>
+                <details class="mb-2" open><summary class="small fw-bold">Show {{ block.viewable_cpce_files|length }} <code>.cpc</code> + image{{ block.viewable_cpce_files|length|pluralize }}</summary>
                     <ol class="small mb-0 mt-1" style="max-height:240px;overflow:auto;">
-                        {% if block.cpce_cpc_filenames %}
-                            {% for name in block.cpce_cpc_filenames %}
+                        {% for item in block.viewable_cpce_files %}
+                            {% if item.mode == 'staged' %}
                             <li>
-                                <a href="{% url 'edit_cpce_cpc_preview' assessment.id block.key forloop.counter0 %}" target="_blank" rel="noopener">{{ name }}</a>
-                                <a class="small" href="{% url 'edit_cpce_cpc_raw' assessment.id block.key forloop.counter0 %}" target="_blank" rel="noopener">(raw)</a>
+                                <a href="{% url 'edit_cpce_cpc_preview' assessment.id block.key item.idx %}" target="_blank" rel="noopener">{{ item.name }}</a>
+                                <a class="small" href="{% url 'edit_cpce_cpc_raw' assessment.id block.key item.idx %}" target="_blank" rel="noopener">(raw)</a>
                             </li>
-                            {% endfor %}
-                        {% else %}
-                            {% for c in block.existing_cpce %}
+                            {% else %}
                             <li>
-                                <a href="{% url 'transect_cpce_cpc_preview' c.id %}" target="_blank" rel="noopener">{{ c.name }}</a>
-                                <a class="small" href="{% url 'transect_cpce_cpc_view' c.id %}" target="_blank" rel="noopener">(raw)</a>
-                                {% if c.has_image %}<span class="text-success small">· image</span>{% endif %}
+                                <a href="{% url 'transect_cpce_cpc_preview' item.id %}" target="_blank" rel="noopener">{{ item.name }}</a>
+                                <a class="small" href="{% url 'transect_cpce_cpc_view' item.id %}" target="_blank" rel="noopener">(raw)</a>
                             </li>
-                            {% endfor %}
-                        {% endif %}
+                            {% endif %}
+                        {% endfor %}
                     </ol>
                 </details>
                 {% endif %}

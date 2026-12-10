@@ -31,8 +31,8 @@
     .pd-grade-badge{display:inline-flex;align-items:center;gap:.3rem;border-radius:6px;padding:.2rem .55rem;font-size:.78rem;font-weight:600;}
     .pd-grade-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;}
     .pd-grade-excellent{background:#16a34a15;color:#16a34a;border:1px solid #16a34a40;}
-    .pd-grade-good{background:#0ea5e915;color:#0ea5e9;border:1px solid #0ea5e940;}
-    .pd-grade-fair{background:#f59e0b15;color:#b45309;border:1px solid #f59e0b40;}
+    .pd-grade-good{background:#2563eb15;color:#2563eb;border:1px solid #2563eb40;}
+    .pd-grade-fair{background:#d9770615;color:#d97706;border:1px solid #d9770640;}
     .pd-grade-poor{background:#dc262615;color:#dc2626;border:1px solid #dc262640;}
     @media(max-width:767px){
         .pd-info-grid{grid-template-columns:repeat(2,1fr);gap:.75rem;}
@@ -42,8 +42,8 @@
     .pd-badge-success{background:#f0fdf4;color:#16a34a;border:1px solid #bbf7d0;}
     .pd-badge-excellent{background:#f0fdf4;color:#16a34a;border:1px solid #bbf7d0;}
     .pd-badge-pending{background:#fffbeb;color:#b45309;border:1px solid #fde68a;}
-    .pd-badge-good{background:#f0f9ff;color:var(--rt-teal);border:1px solid #bae6fd;}
-    .pd-badge-fair{background:#fff7ed;color:#c2410c;border:1px solid #fed7aa;}
+    .pd-badge-good{background:#2563eb15;color:#2563eb;border:1px solid #2563eb40;}
+    .pd-badge-fair{background:#d9770615;color:#d97706;border:1px solid #d9770640;}
     .pd-badge-poor{background:#fef2f2;color:#dc2626;border:1px solid #fecaca;}
     .pd-badge-rejected{background:#fef2f2;color:#dc2626;border:1px solid #fecaca;}
 
@@ -201,19 +201,19 @@
                     <div class="pd-coral-panel">
                         <div>
                             <span class="pd-info-label">Hard Coral Cover</span>
-                            <div class="pd-info-value">{% if assessment.overall_coral_cover is not None %}{{ assessment.overall_coral_cover|floatformat:2 }}%{% else %}—{% endif %}</div>
+                            <div class="pd-info-value">{% if detail_coral_cover is not None %}{{ detail_coral_cover|floatformat:2 }}%{% else %}—{% endif %}</div>
                         </div>
                         <div>
                             <span class="pd-info-label">Coral Health</span>
                             <div class="pd-info-value">
-                                {% if assessment.condition %}
-                                <span class="pd-grade-badge pd-grade-{{ assessment.condition }}">
+                                {% if detail_condition_key %}
+                                <span class="pd-grade-badge pd-grade-{{ detail_condition_key }}">
                                     <span class="pd-grade-dot" style="background:
-                                        {% if assessment.condition == 'excellent' %}#16a34a
-                                        {% elif assessment.condition == 'good' %}#0ea5e9
-                                        {% elif assessment.condition == 'fair' %}#b45309
+                                        {% if detail_condition_key == 'excellent' %}#16a34a
+                                        {% elif detail_condition_key == 'good' %}#2563eb
+                                        {% elif detail_condition_key == 'fair' %}#d97706
                                         {% else %}#dc2626{% endif %};"></span>
-                                    {{ assessment.get_condition_display }}
+                                    {{ detail_condition_display }}
                                 </span>
                                 {% else %}—{% endif %}
                             </div>
@@ -221,7 +221,7 @@
                         <div>
                             <span class="pd-info-label">Coral Diversity</span>
                             <div class="pd-info-value">
-                                {% with d=assessment.diversity %}
+                                {% with d=detail_diversity %}
                                 <span class="pd-grade-badge" style="background:{{ d.color }}15;color:{{ d.color }};border:1px solid {{ d.color }}40;">
                                     <span class="pd-grade-dot" style="background:{{ d.color }};"></span>
                                     {{ d.label }}{% if d.taus %} · {{ d.taus }} tau{% endif %}
@@ -433,13 +433,13 @@
             <div style="display:flex;gap:.35rem;flex-wrap:wrap;align-items:center;">
                 <button type="button" class="btn btn-sm btn-outline-info" data-transect-zoom="{{ t.transect_number }}"><i class="fas fa-map-marker-alt"></i> View on map</button>
                 {% if t.excel %}<span class="pd-excel-tag"><i class="fas fa-file-excel"></i> CPCe</span>{% endif %}
-                {% with h=t.health %}
+                {% with h=t.display_health %}
                 <span class="pd-health-badge" style="background:{{ h.color }}15;color:{{ h.color }};border:1px solid {{ h.color }}40;">
                     <span style="width:6px;height:6px;border-radius:50%;background:{{ h.color }};"></span>
                     {{ t.get_depth_display }}: HCC {{ h.label }} · {{ h.avg|floatformat:1 }}%
                 </span>
                 {% endwith %}
-                {% with d=t.diversity %}
+                {% with d=t.display_diversity %}
                 <span class="pd-health-badge" style="background:{{ d.color }}15;color:{{ d.color }};border:1px solid {{ d.color }}40;">
                     <span style="width:6px;height:6px;border-radius:50%;background:{{ d.color }};"></span>
                     Diversity {{ d.label }} · {{ d.taus }} tau
@@ -500,13 +500,13 @@
                 <h6 style="{% if depth_group.grouper == 'shallow' %}color:#0ea5e9;{% elif depth_group.grouper == 'deep' %}color:#0d6efd;{% else %}color:#6c757d;{% endif %}">
                     <i class="fas fa-table"></i> {{ depth_group.grouper|title }} Tau ({{ depth_group.list|length }})
                 </h6>
-                {% with h=t.health %}
+                {% with h=t.display_health %}
                 <span class="pd-health-badge" style="background:{{ h.color }}15;color:{{ h.color }};border:1px solid {{ h.color }}40;">
                     <span style="width:6px;height:6px;border-radius:50%;background:{{ h.color }};"></span>
                     HCC {{ h.label }} · {{ h.avg|floatformat:1 }}%
                 </span>
                 {% endwith %}
-                {% with d=t.diversity %}
+                {% with d=t.display_diversity %}
                 <span class="pd-health-badge" style="background:{{ d.color }}15;color:{{ d.color }};border:1px solid {{ d.color }}40;">
                     <span style="width:6px;height:6px;border-radius:50%;background:{{ d.color }};"></span>
                     Diversity {{ d.label }} · {{ d.taus }} tau
@@ -538,11 +538,11 @@
             {% endfor %}
             {% endif %}
 
-            {% if user.is_authenticated and t.cpce_files.all %}
+            {% if user.is_authenticated and t.viewable_cpce_files %}
             <details class="pd-cpc-list mt-2">
-                <summary><i class="fas fa-file-alt"></i> Review {{ t.cpce_files.count }} CPCe .cpc files</summary>
+                <summary><i class="fas fa-file-alt"></i> Review {{ t.viewable_cpce_files|length }} CPCe .cpc + image pairs</summary>
                 <ol>
-                    {% for f in t.cpce_files.all %}
+                    {% for f in t.viewable_cpce_files %}
                     <li><a href="{% url 'transect_cpce_cpc_preview' f.id %}" target="_blank" rel="noopener">{{ f.name|default:f.file.name }}</a></li>
                     {% endfor %}
                 </ol>

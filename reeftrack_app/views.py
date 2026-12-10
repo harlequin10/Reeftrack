@@ -2,7 +2,7 @@ import os
 import json
 import tempfile
 import shutil
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from urllib.parse import quote
 from django.conf import settings
 from django.shortcuts import render, redirect, get_object_or_404
@@ -137,6 +137,7 @@ def public_assessment_detail(request, assessment_id):
                     parsed_species.append(s)
 
     _ensure_transect_summaries(transects)
+    transects = list(transects)
     total_length = round(sum(
         float(t.length) for t in transects if t.length is not None), 2)
 
@@ -147,6 +148,7 @@ def public_assessment_detail(request, assessment_id):
         'has_species_records': has_species_records,
         'overall_summary': _overall_cpce_summary(transects),
         'total_length': total_length,
+        **_assessment_detail_display(assessment, transects, has_species_records),
         **_assessment_boundary_context(assessment),
     })
 
@@ -1631,6 +1633,47 @@ def populate_species_from_excel(assessment):
     return created_count
 
 
+def _canonical_transect_coordinate_key(record):
+    """Return an order-insensitive key for a complete transect start/end line."""
+    try:
+        values = [
+            record.get('start_lat'), record.get('start_lng'),
+            record.get('end_lat'), record.get('end_lng'),
+        ]
+        if any(v is None or str(v).strip() == '' for v in values):
+            return None
+        numbers = [Decimal(str(v).strip()) for v in values]
+        if not all(n.is_finite() for n in numbers):
+            return None
+    except (ValueError, TypeError, InvalidOperation, AttributeError):
+        return None
+
+    start = (numbers[0], numbers[1])
+    end = (numbers[2], numbers[3])
+    return min((start, end), (end, start))
+
+
+def _find_duplicate_transect_coordinate(candidate, records, exclude_idx=None):
+    """Return the index of another active transect sharing candidate coordinates."""
+    key = _canonical_transect_coordinate_key(candidate)
+    if key is None:
+        return None
+
+    for idx, record in enumerate(records):
+        if idx == exclude_idx or record.get('remove'):
+            continue
+        if _canonical_transect_coordinate_key(record) == key:
+            return idx
+    return None
+
+
+def _transect_coordinate_duplicate_message(transect_number, match_number):
+    return (
+        f'Transect {transect_number} cannot use the same transect coordinates as '
+        f'Transect {match_number}. Please use different start/end coordinates for each transect.'
+    )
+
+
 def check_duplicate_species(species_list, depth, pending_transects, barangay_id=None, assessment_id=None):
     """
     Check for duplicate species data.
@@ -1721,6 +1764,80 @@ def check_duplicate_species(species_list, depth, pending_transects, barangay_id=
             )
 
     return warnings
+
+
+def _excel_species_for_transects(transects):
+    """Parse hard-coral rows from transect CPCe workbooks (no DB writes)."""
+    all_species = []
+    for transect in transects:
+        if transect.excel and os.path.exists(transect.excel.path):
+            parsed = parse_cpce_workbook(transect.excel.path, transect.transect_number,
+                                          sheet_name=transect.sheet_name)
+            for sp in coral_species(parsed or {}):
+                family = CODE_FAMILY.get(sp['code'], 'OTHER CORALS WITH NO SPECIFIC GENUS')
+                sp['transect'] = transect.transect_number
+                sp['depth'] = transect.get_depth_display()
+                sp['sub_category'] = sp['name']
+                sp['major_category'] = family
+                sp['cover'] = round(float(sp['percent']), 2)
+                sp['display_sub_category'] = Species._sentence_case(sp['name'])
+                sp['display_major_category'] = Species._sentence_case(family)
+                all_species.append(sp)
+    return all_species
+
+
+def _assessment_detail_display(assessment, transects, has_species_records):
+    """Return assessment + per-transect display grades for saved or pending data.
+
+    Approved assessments read saved ``TransectSpecies``. Submitted / pending
+    assessments render grades on the fly from uploaded CPCe workbooks without
+    mutating the assessment or creating ``TransectSpecies`` rows.
+    """
+    transects = list(transects)
+
+    if has_species_records:
+        diversity = assessment.diversity
+        coral_cover = assessment.overall_coral_cover
+        condition_key = assessment.condition or ''
+        condition_display = assessment.get_condition_display() if assessment.condition else None
+        for t in transects:
+            t.display_health = t.health
+            t.display_diversity = t.diversity
+    else:
+        all_species = _excel_species_for_transects(transects)
+        grade = _review_grade_context(transects, all_species)
+        overall_cover = grade.get('overall_cover')
+        overall_health = grade.get('overall_health')
+        overall_diversity = grade.get('overall_diversity') or {}
+        coral_cover = assessment.overall_coral_cover if assessment.overall_coral_cover is not None else overall_cover
+        condition_key = assessment.condition or {
+            'A': 'excellent', 'B': 'good', 'C': 'fair', 'D': 'poor',
+        }.get((overall_health or {}).get('key'), '')
+        condition_display = (
+            assessment.get_condition_display() if assessment.condition
+            else ((overall_health or {}).get('label'))
+        )
+        diversity = overall_diversity
+        for t in transects:
+            t.display_health = t.review_health
+            t.display_diversity = t.review_diversity
+
+    # Shared assessment views render only `.cpc` entries with a matching
+    # original image. Keep all `.cpc` attached, but don't show no-image or
+    # unreferenced extras. Original images without `.cpc` aren't rendered.
+    for t in transects:
+        try:
+            cpce_files = list(t.cpce_files.all())
+        except Exception:
+            cpce_files = []
+        t.viewable_cpce_files = [f for f in cpce_files if f.image]
+
+    return {
+        'detail_coral_cover': coral_cover,
+        'detail_condition_key': condition_key or '',
+        'detail_condition_display': condition_display,
+        'detail_diversity': diversity or {},
+    }
 
 
 def _review_grade_context(transects, all_species):
@@ -2172,6 +2289,12 @@ def cpce_sheets(request):
     return JsonResponse({'sheets': sheets, 'suggested': suggested})
 
 
+def _cpc_referenced_image_name_from_first_line(first):
+    """Extract original image filename from a `.cpc` first CSV line."""
+    parts = [p.strip().strip('"') for p in (first or '').strip().split(',')]
+    return os.path.basename(parts[1]) if len(parts) > 1 else ''
+
+
 def _cpc_referenced_image_name(cpc_path):
     """Return the original image filename referenced on line 1 of a `.cpc`."""
     try:
@@ -2179,8 +2302,7 @@ def _cpc_referenced_image_name(cpc_path):
             first = fh.readline().strip()
     except OSError:
         return ''
-    parts = [p.strip().strip('"') for p in first.split(',')]
-    return os.path.basename(parts[1]) if len(parts) > 1 else ''
+    return _cpc_referenced_image_name_from_first_line(first)
 
 
 def _parse_cpc_text(text):
@@ -2243,6 +2365,84 @@ def _cpc_match_key(name):
     """Normalize a `.cpc`/image filename for matching `PA280381.cpc` <-> `PA280381.JPG`."""
     base = os.path.basename((name or '').strip().strip('"'))
     return os.path.splitext(base)[0].lower()
+
+
+def _cpc_referenced_image_name_uploaded(uploaded_file):
+    """Return line-1 referenced original image from an uploaded `.cpc`; restore stream."""
+    try:
+        raw = uploaded_file.read()
+    except Exception:
+        return ''
+    try:
+        uploaded_file.seek(0)
+    except Exception:
+        pass
+    try:
+        text = raw.decode('utf-8', errors='replace') if isinstance(raw, bytes) else str(raw)
+    except Exception:
+        return ''
+    first = ''
+    for line in text.replace('\r\n', '\n').replace('\r', '\n').split('\n'):
+        if line.strip():
+            first = line.strip()
+            break
+    return _cpc_referenced_image_name_from_first_line(first)
+
+
+def _matching_uploaded_cpce_image_keys(cpce_files, image_files):
+    """Return distinct original-image keys shared by uploaded `.cpc` + images.
+
+    Matching uses base filename, case-insensitive; extension may differ. `.cpc`
+    name and original image referenced inside `.cpc` are both tried.
+    """
+    image_keys = {_cpc_match_key(getattr(f, 'name', '')) for f in image_files}
+    image_keys.discard('')
+    matched_image_keys = set()
+
+    for cpc_file in cpce_files:
+        cpc_name = getattr(cpc_file, 'name', '')
+        keys = {_cpc_match_key(cpc_name)}
+        referenced_name = _cpc_referenced_image_name_uploaded(cpc_file)
+        if referenced_name:
+            keys.add(_cpc_match_key(referenced_name))
+        keys.discard('')
+        matched_image_keys.update(keys & image_keys)
+
+    return matched_image_keys
+
+
+def _matching_saved_cpce_image_keys(saved_cpce_files, extra_image_names=None):
+    """Return matching image keys on saved `.cpc`, plus optional newly uploaded images."""
+    extra_image_names = extra_image_names or []
+    image_keys = {_cpc_match_key(name) for name in extra_image_names}
+    image_keys.discard('')
+
+    for cpce in saved_cpce_files:
+        if cpce.image:
+            try:
+                image_name = os.path.basename(cpce.image.name)
+            except (ValueError, OSError):
+                image_name = ''
+            key = _cpc_match_key(image_name)
+            if key:
+                image_keys.add(key)
+
+    matched_image_keys = set()
+    for cpce in saved_cpce_files:
+        keys = {
+            _cpc_match_key(getattr(cpce, 'name', '')),
+            _cpc_match_key(os.path.basename(cpce.file.name)) if cpce.file else '',
+        }
+        try:
+            referenced_name = _cpc_referenced_image_name(cpce.file.path) if cpce.file else ''
+            if referenced_name:
+                keys.add(_cpc_match_key(referenced_name))
+        except (OSError, ValueError):
+            pass
+        keys.discard('')
+        matched_image_keys.update(keys & image_keys)
+
+    return matched_image_keys
 
 
 def _is_valid_cpc(uploaded_file):
@@ -2453,6 +2653,14 @@ def add_transect(request):
                 messages.error(request, 'Invalid coordinates. ' + ' '.join(coord_errors))
                 return redirect('add_transect')
 
+            duplicate_idx = _find_duplicate_transect_coordinate(coord_vals, pending['transects'], exclude_idx=idx)
+            if duplicate_idx is not None:
+                match = pending['transects'][duplicate_idx]
+                current_num = existing.get('transect_number', idx + 1)
+                match_num = match.get('transect_number', duplicate_idx + 1)
+                messages.error(request, _transect_coordinate_duplicate_message(current_num, match_num))
+                return redirect('add_transect')
+
             length = (request.POST.get('length') or '').strip()
             depth_m = (request.POST.get('depth_m') or '').strip()
             for label, val, mx in (('Length', length, 10000), ('Depth', depth_m, 500)):
@@ -2480,8 +2688,8 @@ def add_transect(request):
                     messages.error(request, f'File "{excel_file.name}" is not a valid Excel file.')
                     return redirect('add_transect')
             if cpce_cpc_files:
-                if len(cpce_cpc_files) != 50:
-                    messages.error(request, f'Upload exactly 50 CPCe .cpc files when replacing them (you selected {len(cpce_cpc_files)}).')
+                if len(cpce_cpc_files) < 50:
+                    messages.error(request, f'Upload 50 or more CPCe .cpc files when replacing them (you selected {len(cpce_cpc_files)}).')
                     return redirect('add_transect')
                 for cpce_file in cpce_cpc_files:
                     if not cpce_file.name.lower().endswith('.cpc'):
@@ -2566,7 +2774,7 @@ def add_transect(request):
                     'cpce_cpc_tmps': cpce_cpc_tmps,
                     'cpce_cpc_filenames': cpce_cpc_filenames,
                 })
-                replaced.append('50 .cpc files')
+                replaced.append(f'{len(cpce_cpc_files)} .cpc files')
 
             if cpce_image_files:
                 existing_img_dir = None
@@ -2640,9 +2848,9 @@ def add_transect(request):
                 _save_pending()
                 return redirect('add_transect')
 
-            # CPCe `.cpc` source files: one per CPCe-annotated image; 50 per transect.
-            if len(cpce_cpc_files) != 50:
-                messages.error(request, f'Upload exactly 50 CPCe .cpc files for this transect (you selected {len(cpce_cpc_files)}).')
+            # CPCe `.cpc` source files: one per CPCe-annotated image; at least 50 per transect.
+            if len(cpce_cpc_files) < 50:
+                messages.error(request, f'Upload 50 or more CPCe .cpc files for this transect (you selected {len(cpce_cpc_files)}).')
                 _save_pending()
                 return redirect('add_transect')
             for cpce_file in cpce_cpc_files:
@@ -2670,6 +2878,18 @@ def add_transect(request):
                     _save_pending()
                     return redirect('add_transect')
 
+            matching_image_count = len(_matching_uploaded_cpce_image_keys(cpce_cpc_files, cpce_image_files))
+            if matching_image_count < 50:
+                messages.error(
+                    request,
+                    'At least 50 CPCe `.cpc` + matching original image pairs are required. '
+                    f'You selected {len(cpce_cpc_files)} `.cpc` and {len(cpce_image_files)} images; '
+                    f'only {matching_image_count} matching base filenames. '
+                    f'Missing {50 - matching_image_count}. Extra `.cpc` / images are okay once 50 matching pairs exist.'
+                )
+                _save_pending()
+                return redirect('add_transect')
+
             # Validate the 4 coordinate fields.
             coord_fields = [
                 ('start_lat', start_lat, -90, 90),
@@ -2690,6 +2910,19 @@ def add_transect(request):
                         coord_errors.append(f'{field_name.replace("_", " ").title()} must be a valid number.')
             if coord_errors:
                 messages.error(request, 'Invalid coordinates. ' + ' '.join(coord_errors))
+                _save_pending()
+                return redirect('add_transect')
+
+            candidate = {
+                'start_lat': start_lat, 'start_lng': start_lng,
+                'end_lat': end_lat, 'end_lng': end_lng,
+            }
+            duplicate_idx = _find_duplicate_transect_coordinate(candidate, pending['transects'])
+            if duplicate_idx is not None:
+                match = pending['transects'][duplicate_idx]
+                current_num = len(pending['transects']) + 1
+                match_num = match.get('transect_number', duplicate_idx + 1)
+                messages.error(request, _transect_coordinate_duplicate_message(current_num, match_num))
                 _save_pending()
                 return redirect('add_transect')
 
@@ -2717,7 +2950,7 @@ def add_transect(request):
                 for chunk in excel_file.chunks():
                     f.write(chunk)
 
-            # Save the 50 CPCe `.cpc` source files for this transect.
+            # Save all CPCe `.cpc` source files for this transect (at least 50; extras are retained).
             cpce_tmp_dir = os.path.join(tmp_dir, f't{t_num}_cpce_cpc')
             os.makedirs(cpce_tmp_dir, exist_ok=True)
             cpce_cpc_tmps = []
@@ -2953,6 +3186,21 @@ def preview_assessment(request):
         t['health'] = hcc_category(cover)
         t['taus'] = tau_count(t.get('species', []))
         t['diversity'] = diversity_category(t['taus'])
+
+        # Render only `.cpc` entries that have a matching original image.
+        cpc_names = t.get('cpce_cpc_filenames') or []
+        cpc_paths = t.get('cpce_cpc_tmps') or []
+        image_names = t.get('cpce_image_filenames') or []
+        image_keys = {_cpc_match_key(n) for n in image_names}
+        viewable = []
+        for idx, name in enumerate(cpc_names):
+            keys = {_cpc_match_key(name), _cpc_match_key(os.path.basename(name))}
+            if idx < len(cpc_paths):
+                keys.add(_cpc_match_key(os.path.basename(cpc_paths[idx])))
+                keys.add(_cpc_match_key(_cpc_referenced_image_name(cpc_paths[idx])))
+            if keys & image_keys:
+                viewable.append({'idx': idx, 'name': name})
+        t['viewable_cpce_files'] = viewable
     overall_cover = (round(sum(t['hard_coral_cover'] for t in transects) / len(transects), 2)
                      if transects else None)
     overall_health = hcc_category(overall_cover) if overall_cover is not None else None
@@ -3117,7 +3365,7 @@ def confirm_assessment(request):
 
         transect.save()
 
-        # Move the 50 CPCe `.cpc` source files for this transect.
+        # Move all staged CPCe `.cpc` source files for this transect.
         cpce_tmps = t_info.get('cpce_cpc_tmps', [])
         cpce_filenames = t_info.get('cpce_cpc_filenames', [])
         if cpce_tmps:
@@ -3465,6 +3713,7 @@ def contributor_assessment_detail(request, assessment_id):
                     parsed_species.append(s)
 
     _ensure_transect_summaries(transects)
+    transects = list(transects)
     total_length = round(sum(
         float(t.length) for t in transects if t.length is not None), 2)
     return render(request, 'contributor/assessment_detail.html', {
@@ -3474,6 +3723,7 @@ def contributor_assessment_detail(request, assessment_id):
         'has_species_records': has_species_records,
         'overall_summary': _overall_cpce_summary(transects),
         'total_length': total_length,
+        **_assessment_detail_display(assessment, transects, has_species_records),
         **_assessment_boundary_context(assessment),
     })
 
@@ -3533,6 +3783,26 @@ def delete_assessment(request, assessment_id):
     return redirect('my_assessments')
 
 
+def _role_assessment_list_url_name(request):
+    """Return the assessment list for the current user's workspace."""
+    role = getattr(getattr(request.user, 'profile', None), 'role', 'contributor')
+    if role == 'admin':
+        return 'admin_assessments'
+    if role == 'curator':
+        return 'curator_assessments'
+    return 'my_assessments'
+
+
+def _role_assessment_detail_url_name(request):
+    """Return the assessment detail view for the current user's workspace."""
+    role = getattr(getattr(request.user, 'profile', None), 'role', 'contributor')
+    if role == 'admin':
+        return 'admin_assessment_detail'
+    if role == 'curator':
+        return 'curator_assessment_detail'
+    return 'contributor_assessment_detail'
+
+
 @login_required
 @contributor_required
 def edit_assessment(request, assessment_id):
@@ -3549,7 +3819,7 @@ def edit_assessment(request, assessment_id):
     # Only rejected assessments can be edited
     if assessment.status != 'rejected':
         messages.error(request, 'Only rejected assessments can be edited. Approved and pending review assessments are protected.')
-        return redirect('contributor_assessment_detail', assessment_id)
+        return redirect(_role_assessment_detail_url_name(request), assessment_id)
 
     municipality = assessment.municipality
     municipality_id = municipality.id
@@ -3772,12 +4042,13 @@ def edit_assessment(request, assessment_id):
                 elif not block['existing']:
                     errors.append(f'Transect {block["transect_number"]}: A CPCe Excel file is required for a new transect.')
 
-                # CPCe `.cpc` source files: exactly 50 per transect. A replacement
-                # upload must be a full set; otherwise the existing set is kept.
+                # CPCe `.cpc` source files: at least 50 per transect. A replacement
+                # upload must contain at least that many; otherwise the existing set is kept.
                 cpc_files = block.get('cpce_cpc_files') or []
+                image_files = block.get('cpce_image_files') or []
                 if cpc_files:
-                    if len(cpc_files) != 50:
-                        errors.append(f'Transect {block["transect_number"]}: Upload exactly 50 CPCe .cpc files when replacing them (you selected {len(cpc_files)}).')
+                    if len(cpc_files) < 50:
+                        errors.append(f'Transect {block["transect_number"]}: Upload 50 or more CPCe .cpc files when replacing them (you selected {len(cpc_files)}).')
                     for cf in cpc_files:
                         if not cf.name.lower().endswith('.cpc'):
                             errors.append(f'Transect {block["transect_number"]}: "{cf.name}" is not a CPCe .cpc file.')
@@ -3785,16 +4056,51 @@ def edit_assessment(request, assessment_id):
                             errors.append(f'Transect {block["transect_number"]}: CPCe file "{cf.name}" must be under 5 MB.')
                         elif not _is_valid_cpc(cf):
                             errors.append(f'Transect {block["transect_number"]}: "{cf.name}" is not a valid CPCe .cpc (no readable point data).')
-                elif block.get('cpce_existing_count', 0) != 50:
-                    errors.append(
-                        f'Transect {block["transect_number"]}: Exactly 50 CPCe .cpc files are required '
-                        f'(currently {block.get("cpce_existing_count", 0)}). Upload a set of 50.'
-                    )
+                    matching_image_count = len(_matching_uploaded_cpce_image_keys(cpc_files, image_files))
+                    if matching_image_count < 50:
+                        errors.append(
+                            f'Transect {block["transect_number"]}: At least 50 matching `.cpc` + original image pairs are required. '
+                            f'You selected {len(cpc_files)} `.cpc` and {len(image_files)} images; only {matching_image_count} matching base filenames.'
+                        )
+                else:
+                    existing_cpce = list(block['transect'].cpce_files.all()) if block.get('existing') and block.get('transect') else []
+                    extra_image_names = [f.name for f in image_files]
+                    matching_image_count = len(_matching_saved_cpce_image_keys(existing_cpce, extra_image_names))
+                    total_cpc_count = len(existing_cpce)
+                    if total_cpc_count < 50:
+                        errors.append(
+                            f'Transect {block["transect_number"]}: 50 or more CPCe .cpc files are required '
+                            f'(currently {total_cpc_count}). Upload {50 - total_cpc_count} more.'
+                        )
+                    if matching_image_count < 50:
+                        errors.append(
+                            f'Transect {block["transect_number"]}: At least 50 matching `.cpc` + original image pairs are required. '
+                            f'Currently {matching_image_count} matching base filenames; add matching originals for {50 - matching_image_count} `.cpc`.'
+                        )
                 for imf in (block.get('cpce_image_files') or []):
                     if not imf.name.lower().endswith(('.jpg', '.jpeg', '.png')):
                         errors.append(f'Transect {block["transect_number"]}: CPCe source image "{imf.name}" must be .JPG, .JPEG, or .PNG.')
                     elif imf.size > 25 * 1024 * 1024:
                         errors.append(f'Transect {block["transect_number"]}: CPCe source image "{imf.name}" must be under 25 MB.')
+
+            # Every active transect in this assessment must have distinct
+            # start/end coordinates. Check all existing + new transects together;
+            # removed transects are ignored. Reverse-direction duplicates count.
+            reported_pairs = set()
+            for idx, block in enumerate(blocks):
+                if block['remove']:
+                    continue
+                match_idx = _find_duplicate_transect_coordinate(block, blocks, exclude_idx=idx)
+                if match_idx is None:
+                    continue
+                pair = tuple(sorted((idx, match_idx)))
+                if pair in reported_pairs:
+                    continue
+                reported_pairs.add(pair)
+                match = blocks[match_idx]
+                current_num = block.get('transect_number', idx + 1)
+                match_num = match.get('transect_number', match_idx + 1)
+                errors.append(_transect_coordinate_duplicate_message(current_num, match_num))
 
         if errors:
             return render(request, 'contributor/edit_assessment.html', {
@@ -4032,6 +4338,24 @@ def _build_edit_preview(assessment, stash):
                     for c in t_obj.cpce_files.all()
                 ]
         pb['cpce_names_display'] = list(pb.get('cpce_cpc_filenames') or [x['name'] for x in pb['existing_cpce']])
+
+        # Viewer lists require matching original image + `.cpc`; hidden extras
+        # remain uploaded/retained but are not rendered as photo views.
+        viewable = []
+        replaced_cpc_paths = pb.get('cpce_cpc_paths') or []
+        replaced_cpc_names = pb.get('cpce_cpc_filenames') or []
+        if replaced_cpc_paths:
+            for i, cpc_path in enumerate(replaced_cpc_paths):
+                name = replaced_cpc_names[i] if i < len(replaced_cpc_names) else os.path.basename(cpc_path)
+                if _find_staged_cpce_image(pb, cpc_path, name):
+                    viewable.append({'mode': 'staged', 'idx': i, 'name': name})
+        elif pb.get('id'):
+            t_obj = Transect.objects.filter(id=pb['id']).first()
+            if t_obj:
+                for c in t_obj.cpce_files.all():
+                    if c.image:
+                        viewable.append({'mode': 'saved', 'id': c.id, 'name': c.name or os.path.basename(c.file.name)})
+        pb['viewable_cpce_files'] = viewable
         preview_blocks.append(pb)
 
     dup_warnings = []
@@ -4400,7 +4724,7 @@ def edit_confirm(request, assessment_id):
         shutil.rmtree(stash.get('stash_dir', ''), ignore_errors=True)
         request.session.pop('edit_stash', None)
         messages.error(request, 'This assessment can no longer be edited.')
-        return redirect('my_assessments')
+        return redirect(_role_assessment_detail_url_name(request), assessment_id)
 
     if request.method == 'POST':
         action = request.POST.get('action')
@@ -4409,7 +4733,7 @@ def edit_confirm(request, assessment_id):
             shutil.rmtree(stash.get('stash_dir', ''), ignore_errors=True)
             request.session.pop('edit_stash', None)
             messages.success(request, 'Assessment has been updated and resubmitted for review.')
-            return redirect('my_assessments')
+            return redirect(_role_assessment_list_url_name(request))
         shutil.rmtree(stash.get('stash_dir', ''), ignore_errors=True)
         request.session.pop('edit_stash', None)
         messages.info(request, 'Changes discarded. Nothing was saved.')
@@ -4705,6 +5029,7 @@ def admin_assessment_detail(request, assessment_id):
                     parsed_species.append(s)
 
     _ensure_transect_summaries(transects)
+    transects = list(transects)
     total_length = round(sum(
         float(t.length) for t in transects if t.length is not None), 2)
     return render(request, 'admin/assessments/detail.html', {
@@ -4715,6 +5040,7 @@ def admin_assessment_detail(request, assessment_id):
         'overall_summary': _overall_cpce_summary(transects),
         'total_length': total_length,
         'methodology_authors': methodology_author_options(assessment.methodology_author),
+        **_assessment_detail_display(assessment, transects, has_species_records),
         **_assessment_boundary_context(assessment),
     })
 
@@ -4757,10 +5083,16 @@ def _attach_cpce_review(transects, all_species):
         except (TypeError, ValueError):
             excel_total = None
 
-        t.review_files = files
+        # Display only .cpc + matching-original-image pairs. Uploaded `.cpc`
+        # without a matching original is still retained/counted, but not shown
+        # in the photo+markers viewer. Original images without `.cpc` are not
+        # retained for rendering. Nothing is rejected from upload on image count.
+        review_files = [f for f in files if f.image]
+
+        t.review_files = review_files
         t.review_species = species_by_transect.get(t.transect_number, [])
         t.cpc_file_count = len(files)
-        t.cpc_files_exact = len(files) == 50
+        t.cpc_files_exact = len(files) >= 50
         t.cpc_points_total = total_points
         t.cpc_annotations_total = total_annotations
         t.cpc_images_total = with_image
@@ -6472,6 +6804,7 @@ def curator_assessment_detail(request, assessment_id):
                     parsed_species.append(s)
 
     _ensure_transect_summaries(transects)
+    transects = list(transects)
     total_length = round(sum(
         float(t.length) for t in transects if t.length is not None), 2)
     return render(request, 'curator/assessment_detail.html', {
@@ -6482,6 +6815,7 @@ def curator_assessment_detail(request, assessment_id):
         'overall_summary': _overall_cpce_summary(transects),
         'total_length': total_length,
         'methodology_authors': methodology_author_options(assessment.methodology_author),
+        **_assessment_detail_display(assessment, transects, has_species_records),
         **_assessment_boundary_context(assessment),
     })
 
@@ -6923,13 +7257,18 @@ def public_dashboard_data(request):
 
     def _health_for_species(species_list):
         if not species_list:
-            return {'label': None, 'avg': None}
+            return {'label': None, 'avg': None, 'category': None, 'category_key': ''}
         avg = sum(float(s.cover) for s in species_list)
-        if avg >= 44: lbl = 'excellent'
-        elif avg >= 33: lbl = 'good'
-        elif avg >= 22: lbl = 'fair'
-        else: lbl = 'poor'
-        return {'label': lbl, 'avg': round(avg, 1)}
+        health = hcc_category(avg)          # Licuanan et al. (2020): strict > boundaries
+        category_key = health.get('key') or ''
+        legacy_label = {'A': 'excellent', 'B': 'good', 'C': 'fair', 'D': 'poor'}.get(category_key)
+        return {
+            'label': legacy_label,           # preserve existing color mapping / callers
+            'avg': round(avg, 1),
+            'category': health.get('label'), # display name: Category A/B/C/D
+            'category_key': category_key,
+            'color': health.get('color'),
+        }
 
     for a in assessments:
         m_id = a.municipality_id

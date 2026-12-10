@@ -508,7 +508,7 @@
                     <span class="dam-excel-tag"><i class="fas fa-water"></i> {{ transect.get_depth_display }}</span>
                     {% if transect.sheet_name %}<span class="dam-excel-tag"><i class="fas fa-table"></i> Sheet {{ transect.sheet_name }}</span>{% endif %}
                     {% if transect.excel %}<span class="dam-excel-tag"><i class="fas fa-file-excel"></i> CPCe</span>{% endif %}
-                    <span class="dam-excel-tag" style="{% if not transect.cpc_files_exact %}background:#fef2f2;color:#991b1b;border-color:#fecaca;{% endif %}"><i class="fas fa-file-alt"></i> {{ transect.cpc_file_count }}/50 .cpc</span>
+                    <span class="dam-excel-tag" style="{% if not transect.cpc_files_exact %}background:#fef2f2;color:#991b1b;border-color:#fecaca;{% endif %}"><i class="fas fa-file-alt"></i> {{ transect.cpc_file_count }} .cpc · 50 min</span>
                 </div>
             </div>
             <div class="dam-transect-body">

@@ -362,7 +362,7 @@ class TransectCPCEFile(models.Model):
     """A CPCe `.cpc` source file for one image in a transect.
 
     CPCe stores one `.cpc` per annotated source image; a transect is expected
-    to carry 50 of these for validation and curator review.
+    to carry at least 50 of these for validation and curator review; extra files are retained.
     """
     transect = models.ForeignKey(Transect, on_delete=models.CASCADE, related_name='cpce_files')
     file = models.FileField(upload_to='assessments/cpce_cpc/')

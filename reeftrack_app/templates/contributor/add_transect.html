@@ -103,7 +103,7 @@
                                     {% if pending_transect.sheet_name %}(sheet: {{ pending_transect.sheet_name }}){% endif %}
                                     <br>
                                     <i class="fas fa-file-alt text-success"></i>
-                                    CPCe .cpc: <strong>{{ pending_transect.cpce_cpc_filenames|length }}/50</strong>
+                                    CPCe .cpc: <strong>{{ pending_transect.cpce_cpc_filenames|length }} · 50 min</strong>
                                     {% if pending_transect.cpce_cpc_filenames %}
                                     <details class="mt-1"><summary class="text-muted">Show names</summary>
                                         <ol class="small mb-0" style="max-height:120px;overflow:auto;">
@@ -225,19 +225,19 @@
                                             <input type="file" class="form-control form-control-sm"
                                                    name="cpce_cpc" id="cpce_cpc" accept=".cpc" multiple{% if not pending_transect.editing %} required{% endif %}>
                                             <div class="form-text">
-                                                Upload exactly <strong>50 CPCe-generated <code>.cpc</code> files</strong> per transect
-                                                (one per CPCe-annotated source image). These are CPCe data files, not pictures;
+                                                Upload <strong>50 or more CPCe-generated <code>.cpc</code> files</strong> per transect
+                                                (one per CPCe-annotated source image; extra files are retained). These are CPCe data files, not pictures;
                                                 original <code>.JPG</code> images referenced inside are not replaced.
-                                                Curators can review all 50 files. <span id="cpceCount"></span>
+                                                Curators can review every uploaded file. <span id="cpceCount"></span>
                                             </div>
                                             <label class="form-label small fw-bold mt-3">
-                                                <i class="fas fa-image text-success"></i> Original CPCe Images (.JPG/.JPEG/.PNG, optional)
+                                                <i class="fas fa-image text-success"></i> Original CPCe Images (.JPG/.JPEG/.PNG) <span class="text-danger">*</span>
                                             </label>
                                             <input type="file" class="form-control form-control-sm"
                                                    name="cpce_images" id="cpce_images" accept=".jpg,.jpeg,.png" multiple>
                                             <div class="form-text">
-                                                Upload original images referenced by <code>.cpc</code> (e.g. <code>PA280381.JPG</code>) to see the photo with CPCe point overlay.
-                                                Matching is by filename. Without the original image, a `.cpc` point preview/raw text is shown.
+                                                Matching original images are required. Upload original images referenced by <code>.cpc</code> (e.g. <code>PA280381.JPG</code>) to see the photo with CPCe point overlay.
+                                                At least 50 matching `.cpc` + original image pairs are required; extra images are okay. Matching is by base filename.
                                             </div>
                                         </div>
                                     </div>
@@ -326,7 +326,7 @@
                                     <br><small class="text-success"><i class="fas fa-file-excel"></i> {{ t.excel_filename }}
                                     ({{ t.species|length }} coral species)</small>
                                 {% endif %}
-                                <br><small class="{% if t.cpce_cpc_filenames|length == 50 %}text-success{% else %}text-danger{% endif %}"><i class="fas fa-file-alt"></i> {{ t.cpce_cpc_filenames|length }}/50 CPCe .cpc files</small>
+                                <br><small class="{% if t.cpce_cpc_filenames|length >= 50 %}text-success{% else %}text-danger{% endif %}"><i class="fas fa-file-alt"></i> {{ t.cpce_cpc_filenames|length }} CPCe .cpc files · 50 minimum</small>
                                 {% if t.cpce_cpc_filenames %}
                                 <details class="mt-1"><summary class="small text-muted">Show selected .cpc names</summary>
                                     <ol class="small mb-0" style="max-height:180px;overflow:auto;">
@@ -399,9 +399,9 @@ document.addEventListener('DOMContentLoaded', function() {
         });
         var isEditing = {{ pending_transect.editing|yesno:"true,false" }};
         var cpceEl = document.getElementById('cpce_cpc');
-        if (!isEditing && cpceEl && cpceEl.files.length !== 50) {
+        if (!isEditing && cpceEl && cpceEl.files.length < 50) {
             e.preventDefault();
-            errors.push('Upload exactly 50 CPCe .cpc files for this transect.');
+            errors.push('Upload 50 or more CPCe .cpc files for this transect.');
         }
         if (errors.length > 0) {
             e.preventDefault();
@@ -424,7 +424,7 @@ document.addEventListener('DOMContentLoaded', function() {
     if (cpceInput) {
         cpceInput.addEventListener('change', function() {
             var n = this.files.length;
-            if (cpceCountEl) cpceCountEl.textContent = '(' + n + ' of 50 selected' + (n === 50 ? ', ok' : '') + ')';
+            if (cpceCountEl) cpceCountEl.textContent = '(' + n + ' selected' + (n >= 50 ? ', ok' : '; need at least 50') + ')';
         });
     }
 
@@ -758,11 +758,12 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
                 var list = document.getElementById('suggestionsList');
                 section.style.display = 'block';
 
-                var INITIAL_SHOW = 5;
+                var PAGE_SIZE = 5;
+                var sugPage = 0;
 
                 allSuggestions.forEach(function(s, idx) {
                     var col = document.createElement('div');
-                    col.className = 'col-12';
+                    col.className = 'col-12 suggestion-col';
 
                     var coords = [];
                     if (s.start_lat && s.start_lng) coords.push(parseFloat(s.start_lat).toFixed(6) + ', ' + parseFloat(s.start_lng).toFixed(6));
@@ -832,20 +833,66 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
                     });
 
                     list.appendChild(col);
-                    if (idx >= INITIAL_SHOW) { col.style.display = 'none'; }
                 });
 
-                if (allSuggestions.length > INITIAL_SHOW) {
-                    var moreBtn = document.createElement('div');
-                    moreBtn.className = 'col-12 text-center mt-2';
-                    moreBtn.innerHTML = '<button type="button" class="btn btn-sm btn-outline-info" id="showMoreRefsBtn"><i class="fas fa-chevron-down"></i> Show all ' + allSuggestions.length + ' references</button>';
-                    list.appendChild(moreBtn);
-                    document.getElementById('showMoreRefsBtn').addEventListener('click', function() {
-                        list.querySelectorAll('.col-12').forEach(function(c) { c.style.display = ''; });
-                        this.remove();
-                        list.style.maxHeight = 'none';
+                var pagination = document.createElement('div');
+                pagination.className = 'col-12 mt-2';
+                pagination.id = 'suggestionPagination';
+                list.appendChild(pagination);
+
+                function renderSuggestionPage() {
+                    var cols = Array.from(list.querySelectorAll('.suggestion-col'));
+                    var totalPages = Math.max(1, Math.ceil(allSuggestions.length / PAGE_SIZE));
+                    sugPage = Math.max(0, Math.min(sugPage, totalPages - 1));
+
+                    cols.forEach(function(col, idx) {
+                        var page = Math.floor(idx / PAGE_SIZE);
+                        col.style.display = page === sugPage ? '' : 'none';
+                    });
+
+                    if (totalPages <= 1) {
+                        pagination.style.display = 'none';
+                        pagination.innerHTML = '';
+                        return;
+                    }
+                    pagination.style.display = '';
+
+                    var pageButtons = '';
+                    for (var p = 0; p < totalPages; p++) {
+                        pageButtons +=
+                            '<button type="button" class="btn btn-sm ' + (p === sugPage ? 'btn-info' : 'btn-outline-info') + ' suggestion-page-btn" data-page="' + p + '">' +
+                                (p + 1) +
+                            '</button>';
+                    }
+
+                    pagination.innerHTML =
+                        '<div class="d-flex justify-content-center align-items-center gap-1 flex-wrap">' +
+                            '<button type="button" class="btn btn-sm btn-outline-secondary" id="sugPrevPage" ' + (sugPage === 0 ? 'disabled' : '') + '>' +
+                                '<i class="fas fa-chevron-left"></i> Prev' +
+                            '</button>' +
+                            '<span class="small text-muted mx-1">Page ' + (sugPage + 1) + ' / ' + totalPages + '</span>' +
+                            pageButtons +
+                            '<button type="button" class="btn btn-sm btn-outline-secondary" id="sugNextPage" ' + (sugPage >= totalPages - 1 ? 'disabled' : '') + '>' +
+                                'Next <i class="fas fa-chevron-right"></i>' +
+                            '</button>' +
+                            '<span class="small text-muted ms-2">' + allSuggestions.length + ' references</span>' +
+                        '</div>';
+
+                    document.getElementById('sugPrevPage').addEventListener('click', function() {
+                        if (sugPage > 0) { sugPage--; renderSuggestionPage(); }
+                    });
+                    document.getElementById('sugNextPage').addEventListener('click', function() {
+                        if (sugPage < totalPages - 1) { sugPage++; renderSuggestionPage(); }
+                    });
+                    pagination.querySelectorAll('[data-page]').forEach(function(btn) {
+                        btn.addEventListener('click', function() {
+                            sugPage = Number(this.getAttribute('data-page')) || 0;
+                            renderSuggestionPage();
+                        });
                     });
                 }
+
+                renderSuggestionPage();
 
                 document.getElementById('showAllSugMapBtn').addEventListener('click', function() {
                     var container = document.getElementById('allSugMapContainer');
