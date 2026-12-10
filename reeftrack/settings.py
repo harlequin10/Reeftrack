@@ -1,7 +1,7 @@
 """
 Django settings for reeftrack project.
 """
-
+#
 from pathlib import Path
 import os
 from dotenv import load_dotenv
