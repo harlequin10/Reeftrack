@@ -6110,12 +6110,12 @@ def admin_add_family(request):
             Species.objects.create(sub_category=sub_category, major_category=name.upper(), code=code)
         else:
             Species.objects.create(sub_category=sub_category, major_category=name.upper(), code=code or name[:3].upper())
-        messages.success(request, f'Family "{name.upper()}" created with initial coral life form.')
+        messages.success(request, f'Family "{name.upper()}" created with initial tau.')
     return redirect('admin_manage_species')
 
 
 def _family_species_redirect(family_name):
-    """Redirect back to a family's coral life form page (uses ?name=)."""
+    """Redirect back to a family's tau page (uses ?name=)."""
     return redirect(f"{reverse('admin_manage_family_species')}?name={quote(family_name)}")
 
 
@@ -6155,7 +6155,7 @@ def admin_edit_family(request, family_name):
         if updated:
             messages.success(
                 request,
-                f'Family renamed to "{new_name}". {updated} coral life form(s) updated '
+                f'Family renamed to "{new_name}". {updated} tau updated '
                 f'across all assessments.'
             )
         else:
@@ -6195,15 +6195,15 @@ def admin_add_species(request, family_name):
         sub_category = request.POST.get('sub_category', '').strip()
         code = request.POST.get('code', '').strip()
         if not sub_category:
-            messages.error(request, 'Coral life form name is required.')
+            messages.error(request, 'Tau name is required.')
             return _family_species_redirect(family_name)
         sub_category = sub_category.strip().upper()
         if Species.objects.filter(sub_category__iexact=sub_category, major_category__iexact=family_name).exists():
-            messages.error(request, f'Coral life form "{sub_category}" already exists in {family_name}.')
+            messages.error(request, f'Tau "{sub_category}" already exists in {family_name}.')
             return _family_species_redirect(family_name)
         _clear_species_aliases(sub_category, family_name)
         Species.objects.create(sub_category=sub_category, major_category=family_name.strip().upper(), code=code)
-        messages.success(request, f'Coral life form "{sub_category}" added to {family_name.upper()}.')
+        messages.success(request, f'Tau "{sub_category}" added to {family_name.upper()}.')
     return _family_species_redirect(family_name)
 
 
@@ -6217,11 +6217,11 @@ def admin_edit_species(request, species_id):
         sub_category = request.POST.get('sub_category', '').strip()
         code = request.POST.get('code', '').strip()
         if not sub_category:
-            messages.error(request, 'Coral life form name is required.')
+            messages.error(request, 'Tau name is required.')
             return _family_species_redirect(family_name)
         sub_category = sub_category.strip().upper()
         if Species.objects.filter(sub_category__iexact=sub_category, major_category__iexact=family_name).exclude(id=species_id).exists():
-            messages.error(request, f'Coral life form "{sub_category}" already exists in {family_name}.')
+            messages.error(request, f'Tau "{sub_category}" already exists in {family_name}.')
             return _family_species_redirect(family_name)
         old_sub_category = species.sub_category
         old_major_category = species.major_category
@@ -6234,7 +6234,7 @@ def admin_edit_species(request, species_id):
             _record_species_rename(species, old_sub_category, old_major_category)
         messages.success(
             request,
-            f'Coral life form updated to "{sub_category}". All assessments using it were updated.'
+            f'Tau updated to "{sub_category}". All assessments using it were updated.'
         )
     return _family_species_redirect(family_name)
 
@@ -6254,7 +6254,7 @@ def admin_delete_species(request, species_id):
             messages.error(request, f'Cannot delete "{name}" — it is used in an approved assessment.')
             return _family_species_redirect(family_name)
         species.delete()
-        messages.success(request, f'Coral life form "{name}" deleted.')
+        messages.success(request, f'Tau "{name}" deleted.')
     return _family_species_redirect(family_name)
 
 
@@ -6268,11 +6268,11 @@ def admin_delete_family(request, family_name):
             species__in=species_in_family, transect__assessment__status='approved'
         ).exists()
         if has_approved:
-            messages.error(request, f'Cannot delete family "{family_name}" — some coral life forms are used in approved assessments.')
+            messages.error(request, f'Cannot delete family "{family_name}" — some tau are used in approved assessments.')
             return redirect('admin_manage_species')
         count = species_in_family.count()
         species_in_family.delete()
-        messages.success(request, f'Family "{family_name}" and {count} coral life forms deleted.')
+        messages.success(request, f'Family "{family_name}" and {count} tau deleted.')
     return redirect('admin_manage_species')
 
 

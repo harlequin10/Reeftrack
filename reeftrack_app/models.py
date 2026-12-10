@@ -201,7 +201,7 @@ class Species(models.Model):
 class SpeciesAlias(models.Model):
     """Former name of a Species.
 
-    Assessments store the coral life form name in their uploaded Excel files.
+    Assessments store the tau name in their uploaded Excel files.
     When an admin renames a Species, pending uploads still contain the old
     name. Aliases let approval resolve that old name back to the same Species
     instead of creating a duplicate row.

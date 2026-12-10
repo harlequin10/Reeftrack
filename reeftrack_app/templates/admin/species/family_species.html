@@ -1,6 +1,6 @@
 {% extends 'admin/base_admin.html' %}
 {% load static %}
-{% block title %}{{ display_family }} - Coral Life Forms - Admin - ReefTrack{% endblock %}
+{% block title %}{{ display_family }} - Tau - Admin - ReefTrack{% endblock %}
 
 {% block content %}
 <style>
@@ -63,7 +63,7 @@
     <div class="sp-breadcrumb">
         <a href="{% url 'admin_dashboard' %}"><i class="fas fa-home"></i></a>
         <span class="sep">/</span>
-        <a href="{% url 'admin_manage_species' %}">Coral Life Forms</a>
+        <a href="{% url 'admin_manage_species' %}">Tau</a>
         <span class="sep">/</span>
         <span>{{ display_family }}</span>
     </div>
@@ -83,7 +83,7 @@
                 <i class="fas fa-pen"></i> Edit Family
             </button>
             <button class="sp-btn sp-btn-success" data-bs-toggle="modal" data-bs-target="#addSpeciesModal">
-                <i class="fas fa-plus"></i> Add Coral Life Form
+                <i class="fas fa-plus"></i> Add Tau
             </button>
         </div>
     </div>
@@ -113,11 +113,11 @@
                     </td>
                     <td>
                         <div style="display:flex;gap:.35rem;justify-content:center;">
-                            <button class="sp-act edit" title="Edit coral life form"
+                            <button class="sp-act edit" title="Edit tau"
                                     data-bs-toggle="modal" data-bs-target="#editSpecies{{ s.id }}">
                                 <i class="fas fa-pen"></i>
                             </button>
-                            <button class="sp-act delete" title="Delete coral life form"
+                            <button class="sp-act delete" title="Delete tau"
                                     data-bs-toggle="modal" data-bs-target="#deleteSpecies{{ s.id }}">
                                 <i class="fas fa-trash"></i>
                             </button>
@@ -128,14 +128,14 @@
                             <div class="modal-dialog">
                                 <div class="modal-content">
                                     <div class="modal-header" style="background:linear-gradient(135deg,#0ea5e9,#0284c7);color:#fff;">
-                                        <h5 class="modal-title"><i class="fas fa-pen"></i> Edit Coral Life Form</h5>
+                                        <h5 class="modal-title"><i class="fas fa-pen"></i> Edit Tau</h5>
                                         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
                                     </div>
                                     <form method="post" action="{% url 'admin_edit_species' s.id %}">
                                         {% csrf_token %}
                                         <div class="modal-body" style="padding-top:1.25rem;">
                                             <div class="mb-3">
-                                                <label class="form-label fw-bold" style="font-size:.85rem;">Coral Life Form Name <span class="text-danger">*</span></label>
+                                                <label class="form-label fw-bold" style="font-size:.85rem;">Tau Name <span class="text-danger">*</span></label>
                                                 <input type="text" name="sub_category" class="form-control"
                                                        value="{{ s.sub_category }}" required style="border-radius:8px;">
                                             </div>
@@ -145,7 +145,7 @@
                                                        value="{{ s.code|default:'' }}" placeholder="e.g. ACRO-01" style="border-radius:8px;">
                                                 {% if s.id in used_species_ids %}
                                                 <div class="form-text text-primary">
-                                                    <i class="fas fa-rotate"></i> Renaming updates every assessment (including approved ones) that uses this coral life form.
+                                                    <i class="fas fa-rotate"></i> Renaming updates every assessment (including approved ones) that uses this tau.
                                                 </div>
                                                 {% endif %}
                                             </div>
@@ -164,7 +164,7 @@
                             <div class="modal-dialog">
                                 <div class="modal-content">
                                     <div class="modal-header bg-danger text-white">
-                                        <h5 class="modal-title"><i class="fas fa-exclamation-triangle"></i> Delete Coral Life Form</h5>
+                                        <h5 class="modal-title"><i class="fas fa-exclamation-triangle"></i> Delete Tau</h5>
                                         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
                                     </div>
                                     <div class="modal-body" style="padding-top:1rem;">
@@ -172,19 +172,19 @@
                                         {% if s.id in used_species_ids %}
                                         <div class="alert alert-danger d-flex align-items-start gap-2 mb-0" style="border-radius:10px;font-size:.85rem;">
                                             <i class="fas fa-ban mt-1"></i>
-                                            <span>This coral life form <strong>cannot</strong> be deleted because it is used in an approved assessment.</span>
+                                            <span>This tau <strong>cannot</strong> be deleted because it is used in an approved assessment.</span>
                                         </div>
                                         {% else %}
                                         <div class="alert alert-warning d-flex align-items-start gap-2 mb-0" style="border-radius:10px;font-size:.85rem;">
                                             <i class="fas fa-exclamation-circle mt-1"></i>
-                                            <span>This coral life form is <strong>not</strong> used in any approved assessment and can be safely deleted. This cannot be undone.</span>
+                                            <span>This tau is <strong>not</strong> used in any approved assessment and can be safely deleted. This cannot be undone.</span>
                                         </div>
                                         {% endif %}
                                     </div>
                                     <div class="modal-footer">
                                         <button class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
                                         {% if s.id in used_species_ids %}
-                                        <button type="button" class="btn btn-danger" disabled title="This coral life form is used in approved assessments"><i class="fas fa-ban"></i> Cannot Delete</button>
+                                        <button type="button" class="btn btn-danger" disabled title="This tau is used in approved assessments"><i class="fas fa-ban"></i> Cannot Delete</button>
                                         {% else %}
                                         <form action="{% url 'admin_delete_species' s.id %}" method="post" style="display:inline;">
                                             {% csrf_token %}
@@ -202,8 +202,8 @@
                     <td colspan="3">
                         <div class="sp-empty">
                             <i class="fas fa-mountain"></i>
-                            <h5>No coral life forms found</h5>
-                            <p>Click <strong>Add Coral Life Form</strong> to add the first coral life form to this family.</p>
+                            <h5>No tau found</h5>
+                            <p>Click <strong>Add Tau</strong> to add the first tau to this family.</p>
                         </div>
                     </td>
                 </tr>
@@ -219,17 +219,17 @@
     <div class="modal-dialog">
         <div class="modal-content">
             <div class="modal-header" style="background:linear-gradient(135deg,#16a34a,#15803d);color:#fff;">
-                <h5 class="modal-title"><i class="fas fa-plus-circle"></i> Add Coral Life Form to {{ display_family }}</h5>
+                <h5 class="modal-title"><i class="fas fa-plus-circle"></i> Add Tau to {{ display_family }}</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <form method="post" action="{% url 'admin_add_species_in_family' family_name|urlencode %}">
                 {% csrf_token %}
                 <div class="modal-body" style="padding-top:1.25rem;">
                     <div class="mb-3">
-                        <label class="form-label fw-bold" style="font-size:.85rem;">Coral Life Form Name <span class="text-danger">*</span></label>
+                        <label class="form-label fw-bold" style="font-size:.85rem;">Tau Name <span class="text-danger">*</span></label>
                         <input type="text" name="sub_category" class="form-control" required
                                placeholder="e.g. ACROPORA BRIDGESI" style="border-radius:8px;">
-                        <div class="form-text">Full coral life form name</div>
+                        <div class="form-text">Full tau name</div>
                     </div>
                     <div class="mb-3">
                         <label class="form-label fw-bold" style="font-size:.85rem;">Code</label>
@@ -239,7 +239,7 @@
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-success"><i class="fas fa-plus"></i> Add Coral Life Form</button>
+                    <button type="submit" class="btn btn-success"><i class="fas fa-plus"></i> Add Tau</button>
                 </div>
             </form>
         </div>
@@ -261,7 +261,7 @@
                         <label class="form-label fw-bold" style="font-size:.85rem;">Family Name <span class="text-danger">*</span></label>
                         <input type="text" name="name" class="form-control" value="{{ family_name }}" required style="border-radius:8px;">
                         <div class="form-text">
-                            Renaming updates all {{ species_count }} coral life form(s) in this family, and every assessment that uses them.
+                            Renaming updates all {{ species_count }} tau in this family, and every assessment that uses them.
                         </div>
                     </div>
                 </div>

@@ -1,6 +1,6 @@
 {% extends 'admin/base_admin.html' %}
 {% load static %}
-{% block title %}Coral Life Forms - Admin - ReefTrack{% endblock %}
+{% block title %}Tau - Admin - ReefTrack{% endblock %}
 
 {% block content %}
 <style>
@@ -78,7 +78,7 @@
     <div class="sp-breadcrumb">
         <a href="{% url 'admin_dashboard' %}"><i class="fas fa-home"></i></a>
         <span class="sep">/</span>
-        <a href="{% url 'admin_manage_species' %}">Coral Life Forms</a>
+        <a href="{% url 'admin_manage_species' %}">Tau</a>
         <span class="sep">/</span>
         <span>Families</span>
     </div>
@@ -86,7 +86,7 @@
     <div class="sp-header">
         <div class="sp-header-left">
             <h3><i class="fas fa-mountain"></i> Coral Families</h3>
-            <p>Manage coral taxonomic families and their coral life forms</p>
+            <p>Manage coral taxonomic families and their tau</p>
         </div>
         <div class="sp-header-right">
             <button class="sp-btn sp-btn-success" data-bs-toggle="modal" data-bs-target="#addFamilyModal">
@@ -108,7 +108,7 @@
                 <div class="sp-stat-val">{{ total_species }}</div>
                 <div class="sp-stat-icon"><i class="fas fa-mountain"></i></div>
             </div>
-            <div class="sp-stat-lbl">Total Coral Life Forms</div>
+            <div class="sp-stat-lbl">Total Tau</div>
         </div>
     </div>
 
@@ -137,7 +137,7 @@
                     </td>
                     <td>
                         <div class="sp-actions" style="display:flex;gap:.35rem;justify-content:center;">
-                            <a href="{% url 'admin_manage_family_species' %}?name={{ f.major_category|urlencode }}" class="sp-act view" title="View coral life forms">
+                            <a href="{% url 'admin_manage_family_species' %}?name={{ f.major_category|urlencode }}" class="sp-act view" title="View tau">
                                 <i class="fas fa-eye"></i>
                             </a>
                             <button class="sp-act edit" title="Edit family"
@@ -165,7 +165,7 @@
                                                 <input type="text" name="name" class="form-control"
                                                        value="{{ f.major_category }}" required style="border-radius:8px;">
                                                 <div class="form-text">
-                                                    Renaming updates all {{ f.species_count }} coral life form(s) in this family, and every assessment that uses them.
+                                                    Renaming updates all {{ f.species_count }} tau in this family, and every assessment that uses them.
                                                 </div>
                                             </div>
                                         </div>
@@ -186,11 +186,11 @@
                                         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
                                     </div>
                                     <div class="modal-body" style="padding-top:1rem;">
-                                        <p style="color:#475569;">Delete family <strong>{{ f.display_major_category }}</strong> and all <strong>{{ f.species_count }}</strong> coral life forms inside it?</p>
+                                        <p style="color:#475569;">Delete family <strong>{{ f.display_major_category }}</strong> and all <strong>{{ f.species_count }}</strong> tau inside it?</p>
                                         {% if f.major_category in in_use_families %}
                                         <div class="alert alert-danger d-flex align-items-start gap-2 mb-0" style="border-radius:10px;font-size:.85rem;">
                                             <i class="fas fa-ban mt-1"></i>
-                                            <span>This family <strong>cannot</strong> be deleted because some of its coral life forms are used in approved assessments.</span>
+                                            <span>This family <strong>cannot</strong> be deleted because some of its tau are used in approved assessments.</span>
                                         </div>
                                         {% else %}
                                         <div class="alert alert-warning d-flex align-items-start gap-2 mb-0" style="border-radius:10px;font-size:.85rem;">
@@ -250,13 +250,13 @@
                         <div class="form-text">Family name (e.g. ACROPORA, PORITES)</div>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label fw-bold" style="font-size:.85rem;">Initial Coral Life Form</label>
+                        <label class="form-label fw-bold" style="font-size:.85rem;">Initial Tau</label>
                         <input type="text" name="sub_category" class="form-control"
                                placeholder="e.g. ACROPORA BRIDGESI" style="border-radius:8px;">
-                        <div class="form-text">Optional — first coral life form to add to this family</div>
+                        <div class="form-text">Optional — first tau to add to this family</div>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label fw-bold" style="font-size:.85rem;">Coral Life Form Code</label>
+                        <label class="form-label fw-bold" style="font-size:.85rem;">Tau Code</label>
                         <input type="text" name="code" class="form-control"
                                placeholder="e.g. ACRO-01" style="border-radius:8px;">
                     </div>

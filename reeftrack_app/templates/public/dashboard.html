@@ -270,7 +270,7 @@ body{visibility:visible!important;opacity:1!important;overflow:hidden!important;
           <div class="rt-dash-hs"><div class="rt-dash-hc" style="color:var(--rt-teal)" id="sTotalAssess">0</div><div class="rt-dash-hl">Assessments</div></div>
           <div class="rt-dash-hs"><div class="rt-dash-hc" style="color:#8b5cf6" id="sTotalTran">0</div><div class="rt-dash-hl">Transects</div></div>
           <div class="rt-dash-hs"><div class="rt-dash-hc" style="color:#0ea5e9" id="sAvgCover">0%</div><div class="rt-dash-hl">Avg Cover</div></div>
-          <div class="rt-dash-hs"><div class="rt-dash-hc" style="color:#16a34a" id="sTotalSpecies">0</div><div class="rt-dash-hl">Coral Life Forms</div></div>
+          <div class="rt-dash-hs"><div class="rt-dash-hc" style="color:#16a34a" id="sTotalSpecies">0</div><div class="rt-dash-hl">Tau</div></div>
         </div>
       </div>
     </div>
@@ -1298,8 +1298,8 @@ function drawLine(t,a,bn){
   var dcc=HC[dHC&&dHC.label?dHC.label:null]||'#6b7280';
   var sCnt=sHC&&sHC.avg!==null?sHC.avg:'—';
   var dCnt=dHC&&dHC.avg!==null?dHC.avg:'—';
-  var sPop='— Shallow<br><b>Length:</b> '+t.sl+' m'+(t.sd?'<br><b>Depth:</b> '+t.sd+' m':'')+'<br><b>Date:</b> '+bn+' · '+fmtDate(a.d)+'<br><b>Condition:</b> <span style="color:'+scc+';font-weight:700">'+titleCase(a.c)+'</span><br><b>Average Coral Cover:</b> '+sCnt+'%<br><b>Coral Life Forms:</b> '+t.sc;
-  var dPop='— Deep<br><b>Length:</b> '+t.dl+' m'+(t.dd?'<br><b>Depth:</b> '+t.dd+' m':'')+'<br><b>Date:</b> '+bn+' · '+fmtDate(a.d)+'<br><b>Condition:</b> <span style="color:'+dcc+';font-weight:700">'+titleCase(a.c)+'</span><br><b>Average Coral Cover:</b> '+dCnt+'%<br><b>Coral Life Forms:</b> '+t.sc;
+  var sPop='— Shallow<br><b>Length:</b> '+t.sl+' m'+(t.sd?'<br><b>Depth:</b> '+t.sd+' m':'')+'<br><b>Date:</b> '+bn+' · '+fmtDate(a.d)+'<br><b>Condition:</b> <span style="color:'+scc+';font-weight:700">'+titleCase(a.c)+'</span><br><b>Average Coral Cover:</b> '+sCnt+'%<br><b>Tau:</b> '+t.sc;
+  var dPop='— Deep<br><b>Length:</b> '+t.dl+' m'+(t.dd?'<br><b>Depth:</b> '+t.dd+' m':'')+'<br><b>Date:</b> '+bn+' · '+fmtDate(a.d)+'<br><b>Condition:</b> <span style="color:'+dcc+';font-weight:700">'+titleCase(a.c)+'</span><br><b>Average Coral Cover:</b> '+dCnt+'%<br><b>Tau:</b> '+t.sc;
   if(t.s.s&&t.s.e){
     var glow=L.polyline([t.s.s,t.s.e],{color:scc,weight:8,opacity:.2,smoothFactor:1,lineCap:'round'});
     tLayer.addLayer(glow);
@@ -1558,9 +1558,9 @@ var tourSteps=[
    mEl:'#mobileFilterToggle',mPos:'left',mText:'Tap the <b>filters button</b> to open search controls. Filter by <b>municipality</b>, <b>barangay</b>, <b>year</b>, or <b>health condition</b>.'},
   {el:'#dashMap',title:'Interactive Map',text:'The map shows <b>municipality markers</b> (teal circles with assessment counts). Click a marker, then hit <b>Zoom In</b> to see individual <b>barangay markers</b> colored by health.',pos:'right',
    mEl:'#dashMap',mPos:'top',mText:'The map shows <b>municipality markers</b> (teal circles). Tap one to zoom in and see <b>barangay markers</b> colored by health.'},
-   {el:'#btnTransects',title:'Transect Lines',text:'Toggle this button to show transect lines on the map. Lines are <b>colored by hard coral cover grade</b> (green=Category A, blue=Category B, orange=Category C, red=Category D). <b>Solid</b> = shallow, <b>dashed</b> = deep. <b>Click a line</b> to see its avg cover percentage and coral life forms info.',pos:'bottom',
+   {el:'#btnTransects',title:'Transect Lines',text:'Toggle this button to show transect lines on the map. Lines are <b>colored by hard coral cover grade</b> (green=Category A, blue=Category B, orange=Category C, red=Category D). <b>Solid</b> = shallow, <b>dashed</b> = deep. <b>Click a line</b> to see its avg cover percentage and tau info.',pos:'bottom',
    mEl:'#mobileFilterToggle',mPos:'left',mText:'Open the <b>filters panel</b> and tap <b>Transect Lines</b> to show colored lines on the map. <b>Solid</b> = shallow, <b>dashed</b> = deep.'},
-   {el:'.rt-dash-sidecol',title:'Sidebar Panel',text:'The sidebar shows <b>barangay details</b> with stats, coral life forms count, year filter, and assessment history. Click a barangay marker to populate it. Click <b>View Assessment</b> for the full modal.',pos:'left',
+   {el:'.rt-dash-sidecol',title:'Sidebar Panel',text:'The sidebar shows <b>barangay details</b> with stats, tau count, year filter, and assessment history. Click a barangay marker to populate it. Click <b>View Assessment</b> for the full modal.',pos:'left',
    mEl:'#mobileSheetToggle',mPos:'left',mText:'Tap the <b>layers button</b> or a <b>barangay marker</b> to open the details panel. Swipe up for full details.'},
   {el:'#tourReplay',title:'Need Help?',text:'Click the <b>?</b> button anytime to restart this tour.',pos:'left',
    mEl:'#tourReplay',mPos:'left',mText:'Tap the <b>?</b> button anytime to restart this guide.'},

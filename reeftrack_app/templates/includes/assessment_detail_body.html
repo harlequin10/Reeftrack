@@ -498,7 +498,7 @@
             {% for depth_group in depth_groups %}
             <div class="pd-depth-title" style="margin-top:1rem;margin-bottom:.75rem;">
                 <h6 style="{% if depth_group.grouper == 'shallow' %}color:#0ea5e9;{% elif depth_group.grouper == 'deep' %}color:#0d6efd;{% else %}color:#6c757d;{% endif %}">
-                    <i class="fas fa-table"></i> {{ depth_group.grouper|title }} Coral Life Forms ({{ depth_group.list|length }})
+                    <i class="fas fa-table"></i> {{ depth_group.grouper|title }} Tau ({{ depth_group.list|length }})
                 </h6>
                 {% with h=t.health %}
                 <span class="pd-health-badge" style="background:{{ h.color }}15;color:{{ h.color }};border:1px solid {{ h.color }}40;">
@@ -557,14 +557,14 @@
     <div class="pd-card">
         <div class="pd-card-header">
             <i class="fas fa-file-excel"></i>
-            <h6>Parsed Coral Life Forms from Excel Files</h6>
+            <h6>Parsed Tau from Excel Files</h6>
         </div>
         <div class="pd-card-body">
             {% regroup parsed_species by transect_number as parsed_transect_groups %}
             {% for transect_group in parsed_transect_groups %}
             <div class="pd-depth-title" style="{% if not forloop.first %}margin-top:1rem;{% endif %}margin-bottom:.75rem;">
                 <h6 style="color:#0d6efd;">
-                    <i class="fas fa-table"></i> Transect {{ transect_group.grouper }} Coral Life Forms ({{ transect_group.list|length }})
+                    <i class="fas fa-table"></i> Transect {{ transect_group.grouper }} Tau ({{ transect_group.list|length }})
                     <span class="pd-badge pd-badge-pending" style="margin-left:.4rem;">{{ transect_group.list.0.depth }}</span>
                 </h6>
             </div>

@@ -124,7 +124,7 @@
     <!-- Welcome Banner -->
     <div class="dash-welcome">
         <h4><i class="fas fa-shield-halved"></i> Admin Dashboard</h4>
-        <p>ReefTrack Administration Panel — Manage users, assessments, coral life forms, and locations</p>
+        <p>ReefTrack Administration Panel — Manage users, assessments, tau, and locations</p>
         <div class="dash-welcome-date"><i class="far fa-calendar-alt"></i> {{ "now"|date:"l, F j, Y" }}</div>
     </div>
 
@@ -285,7 +285,7 @@
                     </a>
                     <a href="{% url 'admin_manage_species' %}" class="dash-mini">
                         <i class="fas fa-mountain" style="color:var(--rt-coral)"></i>
-                        <span class="dash-mini-label">Coral Life Forms</span>
+                        <span class="dash-mini-label">Tau</span>
                         <span class="dash-mini-value">{{ total_species }}</span>
                         <span class="dash-mini-sub">{{ total_families }} famil{{ total_families|pluralize:"y,ies" }}</span>
                     </a>
