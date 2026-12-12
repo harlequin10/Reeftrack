@@ -1,6 +1,6 @@
 {% extends 'public/base.html' %}
 
-{% block title %}About - ReefTrack{% endblock %}
+{% block title %}About &amp; Guide - ReefTrack{% endblock %}
 
 {% block content %}
 <style>
@@ -8,7 +8,7 @@
     .ab-hero-badge{display:inline-flex;align-items:center;gap:.4rem;padding:.35rem .85rem;border-radius:20px;font-size:.75rem;font-weight:600;background:rgba(14,124,134,.1);color:var(--rt-teal);border:1px solid rgba(14,124,134,.2);margin-bottom:1rem;}
     .ab-hero h1{margin:0;font-weight:800;color:var(--rt-navy);font-size:2.2rem;letter-spacing:-.02em;}
     .ab-hero h1 i{color:var(--rt-teal);margin-right:.5rem;}
-    .ab-hero p{margin:.6rem auto 0;max-width:600px;color:var(--rt-ink-soft);font-size:1.05rem;line-height:1.6;}
+    .ab-hero p{margin:.6rem auto 0;max-width:640px;color:var(--rt-ink-soft);font-size:1.05rem;line-height:1.6;}
 
     .ab-section{margin-bottom:3rem;}
     .ab-section-header{text-align:center;margin-bottom:2rem;}
@@ -25,36 +25,69 @@
         .ab-mission-icon{width:72px;height:72px;font-size:1.8rem;}
     }
 
-    .ab-features{display:grid;grid-template-columns:repeat(2,1fr);gap:1rem;}
-    .ab-feature{padding:1.5rem;border-radius:14px;border:1px solid #e5e7eb;background:#fff;transition:all .2s;position:relative;overflow:hidden;}
+    .ab-group-title{display:flex;align-items:center;gap:.55rem;margin:2rem 0 1rem;font-weight:800;color:var(--rt-navy);font-size:1.08rem;}
+    .ab-group-title:first-of-type{margin-top:0;}
+    .ab-group-title i{color:var(--rt-teal);}
+    .ab-group-title span{color:var(--rt-ink-soft);font-weight:500;font-size:.82rem;margin-left:auto;}
+
+    .ab-features{display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;align-items:stretch;}
+    .ab-feature{padding:1.25rem;border-radius:14px;border:1px solid #e5e7eb;background:#fff;transition:all .2s;position:relative;overflow:hidden;}
     .ab-feature:hover{transform:translateY(-3px);box-shadow:0 8px 25px rgba(0,0,0,.06);border-color:var(--rt-teal);}
     .ab-feature::before{content:'';position:absolute;top:0;left:0;right:0;height:3px;background:var(--rt-teal);opacity:0;transition:opacity .2s;}
     .ab-feature:hover::before{opacity:1;}
-    .ab-feature-icon{width:48px;height:48px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:1.1rem;margin-bottom:.75rem;}
-    .ab-feature h5{margin:0 0 .35rem;font-weight:700;color:var(--rt-navy);font-size:1rem;}
-    .ab-feature p{margin:0;color:var(--rt-ink-soft);font-size:.84rem;line-height:1.55;}
-    @media(max-width:767px){
-        .ab-features{grid-template-columns:1fr;}
+    .ab-feature-icon{width:42px;height:42px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:1rem;margin-bottom:.7rem;}
+    .ab-feature h5{margin:0 0 .3rem;font-weight:700;color:var(--rt-navy);font-size:.95rem;}
+    .ab-feature p{margin:0;color:var(--rt-ink-soft);font-size:.82rem;line-height:1.55;}
+    @media(max-width:991px){.ab-features{grid-template-columns:repeat(2,1fr);}}
+    @media(max-width:767px){.ab-features{grid-template-columns:1fr;}}
+
+    .ab-toc{display:flex;flex-wrap:wrap;justify-content:center;gap:.5rem;margin:0 0 2rem;}
+    .ab-toc a{display:inline-flex;align-items:center;gap:.35rem;padding:.4rem .85rem;border-radius:999px;border:1px solid #e5e7eb;background:#fff;color:var(--rt-navy);text-decoration:none;font-size:.78rem;font-weight:600;transition:all .2s;}
+    .ab-toc a:hover{border-color:var(--rt-teal);color:var(--rt-teal);background:rgba(14,124,134,.05);}
+
+    .ab-guide-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:1.15rem;align-items:start;}
+    .ab-guide-card{background:#fff;border:1px solid #e5e7eb;border-radius:16px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.04);height:100%;}
+    .ab-guide-head{display:flex;align-items:flex-start;gap:.85rem;padding:1.15rem 1.25rem;border-bottom:1px solid #eef2f3;background:linear-gradient(180deg,#fbfdfd,#fff);}
+    .ab-guide-head-icon{width:46px;height:46px;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:1.1rem;flex-shrink:0;}
+    .ab-guide-head h4{margin:0 0 .15rem;font-weight:800;color:var(--rt-navy);font-size:1rem;}
+    .ab-guide-head p{margin:0;color:var(--rt-ink-soft);font-size:.78rem;line-height:1.45;}
+    .ab-guide-body{padding:1.1rem 1.25rem 1.25rem;}
+    .ab-guide-step{display:flex;gap:.7rem;margin-bottom:.85rem;}
+    .ab-guide-step:last-child{margin-bottom:0;}
+    .ab-guide-num{width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:.05rem;font-size:.7rem;font-weight:800;background:rgba(14,124,134,.1);color:var(--rt-teal);border:1px solid rgba(14,124,134,.18);}
+    .ab-guide-step strong{display:block;color:var(--rt-navy);font-size:.84rem;line-height:1.35;margin-bottom:.1rem;}
+    .ab-guide-step span{display:block;color:var(--rt-ink-soft);font-size:.78rem;line-height:1.5;}
+    .ab-guide-step a{color:var(--rt-teal);font-weight:600;text-decoration:none;}
+    .ab-guide-step a:hover{text-decoration:underline;}
+    .ab-guide-note{margin-top:1rem;padding:.7rem .8rem;border-radius:10px;background:rgba(14,124,134,.06);border:1px solid rgba(14,124,134,.14);color:var(--rt-ink-soft);font-size:.75rem;line-height:1.5;}
+    .ab-guide-note i{color:var(--rt-teal);}
+    @media(max-width:1100px){
+        .ab-guide-grid{grid-template-columns:repeat(2,1fr);}
+        .ab-guide-card:last-child{grid-column:1/-1;}
+    }
+    @media(max-width:900px){
+        .ab-guide-grid{grid-template-columns:1fr;}
+        .ab-guide-card:last-child{grid-column:auto;}
     }
 
-    .ab-steps{display:grid;grid-template-columns:repeat(4,1fr);gap:1rem;position:relative;}
-    .ab-step{text-align:center;padding:1.5rem 1rem;border-radius:14px;background:#fff;border:1px solid #e5e7eb;position:relative;transition:all .2s;}
-    .ab-step:hover{transform:translateY(-2px);box-shadow:0 4px 12px rgba(0,0,0,.06);}
-    .ab-step-num{width:48px;height:48px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:1.1rem;font-weight:800;color:#fff;margin:0 auto .75rem;}
-    .ab-step h5{margin:0 0 .3rem;font-weight:700;color:var(--rt-navy);font-size:.95rem;}
-    .ab-step p{margin:0;color:var(--rt-ink-soft);font-size:.82rem;line-height:1.5;}
-    .ab-step-connector{display:none;}
-    @media(min-width:768px){
-        .ab-step::after{content:'';position:absolute;top:2rem;right:-.5rem;width:calc(1rem + 8px);height:2px;background:#d1d5db;z-index:0;}
-        .ab-step:last-child::after{display:none;}
-        .ab-step{z-index:1;}
-    }
-    @media(max-width:767px){
-        .ab-steps{grid-template-columns:repeat(2,1fr);}
-    }
-    @media(max-width:480px){
-        .ab-steps{grid-template-columns:1fr;}
-    }
+    .ab-standards{display:grid;grid-template-columns:repeat(2,1fr);gap:1rem;}
+    .ab-standard{background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:1.25rem 1.35rem;display:flex;gap:.85rem;align-items:flex-start;}
+    .ab-standard-icon{width:38px;height:38px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:.95rem;}
+    .ab-standard h5{margin:0 0 .25rem;font-weight:700;color:var(--rt-navy);font-size:.9rem;}
+    .ab-standard p{margin:0;color:var(--rt-ink-soft);font-size:.8rem;line-height:1.55;}
+    .ab-standard a{color:var(--rt-teal);font-weight:600;text-decoration:none;}
+    .ab-standard a:hover{text-decoration:underline;}
+    @media(max-width:767px){.ab-standards{grid-template-columns:1fr;}}
+
+    .ab-matrix-wrap{overflow-x:auto;border:1px solid #e5e7eb;border-radius:14px;background:#fff;}
+    .ab-matrix{width:100%;border-collapse:collapse;min-width:520px;}
+    .ab-matrix th,.ab-matrix td{padding:.7rem .9rem;border-bottom:1px solid #eef2f3;font-size:.8rem;text-align:center;color:var(--rt-ink-soft);}
+    .ab-matrix th:first-child,.ab-matrix td:first-child{text-align:left;color:var(--rt-navy);font-weight:600;}
+    .ab-matrix thead th{background:#f8fafb;color:var(--rt-navy);font-size:.73rem;text-transform:uppercase;letter-spacing:.04em;}
+    .ab-matrix tbody tr:last-child td{border-bottom:0;}
+    .ab-matrix tbody tr:hover td{background:#fbfdfd;}
+    .ab-yes{color:#15803d;font-weight:700;}
+    .ab-no{color:#cbd5e1;}
 
     .ab-cta{text-align:center;padding:3rem 2rem;border-radius:16px;background:linear-gradient(135deg,var(--rt-navy),var(--rt-navy-light));color:#fff;position:relative;overflow:hidden;}
     .ab-cta::before{content:'';position:absolute;top:-50px;right:-50px;width:200px;height:200px;border-radius:50%;background:rgba(255,255,255,.05);}
@@ -101,73 +134,302 @@
 </section>
 
 <!-- Features -->
-<section class="ab-section" style="padding:0 1rem;">
+<section class="ab-section" style="padding:0 1rem;" id="features">
     <div class="container">
         <div class="ab-section-header">
-            <h2>What We Offer</h2>
-            <p>Comprehensive tools for coral reef monitoring and assessment</p>
+            <h2>What the System Offers</h2>
+            <p>Every tool available across the public explorer, contributor workspace, curator review desk, and admin console</p>
         </div>
+
+        <div class="ab-group-title"><i class="fas fa-compass"></i> Explore &amp; Analyze <span>Public and signed-in users</span></div>
         <div class="ab-features">
             <div class="ab-feature">
                 <div class="ab-feature-icon" style="background:rgba(14,124,134,.1);color:var(--rt-teal);">
                     <i class="fas fa-map-marked-alt"></i>
                 </div>
-                <h5>Geospatial Mapping</h5>
-                <p>Visualize coral reef locations on interactive maps, enabling spatial analysis and geographic tracking of reef health across regions.</p>
+                <h5>Interactive Reef Map</h5>
+                <p>Explore approved monitoring sites with province, municipality, and barangay boundaries. Drill from municipality to barangay, inspect assessment markers, and toggle transect lines.</p>
+            </div>
+            <div class="ab-feature">
+                <div class="ab-feature-icon" style="background:rgba(22,163,74,.1);color:#16a34a;">
+                    <i class="fas fa-heart-pulse"></i>
+                </div>
+                <h5>Reef Health Summary</h5>
+                <p>See Category A&ndash;D counts, top sites, and most vulnerable sites. Rankings use each site&rsquo;s latest hard-coral cover with the Licuanan et al. (2020) scale.</p>
+            </div>
+            <div class="ab-feature">
+                <div class="ab-feature-icon" style="background:rgba(37,99,235,.1);color:#2563eb;">
+                    <i class="fas fa-chart-column"></i>
+                </div>
+                <h5>Coral Cover Trends</h5>
+                <p>Compare average coral cover by year in a bar chart colored by Licuanan category, with assessment counts and health grades in the tooltips.</p>
+            </div>
+            <div class="ab-feature">
+                <div class="ab-feature-icon" style="background:rgba(14,116,144,.1);color:#0e7490;">
+                    <i class="fas fa-layer-group"></i>
+                </div>
+                <h5>Data Summary</h5>
+                <p>View assessments, unique transects, average cover, distinct Tau, and condition counts for the current filter. Reused transects are counted once.</p>
+            </div>
+            <div class="ab-feature">
+                <div class="ab-feature-icon" style="background:rgba(139,92,246,.1);color:#8b5cf6;">
+                    <i class="fas fa-clock-rotate-left"></i>
+                </div>
+                <h5>Transect Timeline</h5>
+                <p>Browse monitoring history by year and day. Selecting a day shows only that assessment&rsquo;s transects on the map without leaving the explorer.</p>
             </div>
             <div class="ab-feature">
                 <div class="ab-feature-icon" style="background:rgba(232,93,58,.1);color:var(--rt-coral);">
-                    <i class="fas fa-chart-line"></i>
+                    <i class="fas fa-file-lines"></i>
                 </div>
-                <h5>Time-Series Analytics</h5>
-                <p>Track changes in reef health over time with powerful analytics, identifying trends and patterns that inform conservation strategies.</p>
+                <h5>Public Assessment Pages</h5>
+                <p>Open a complete assessment profile with location, methods, contributors, condition grades, CPCe summaries, transect measurements, and downloadable files.</p>
             </div>
+        </div>
+
+        <div class="ab-group-title"><i class="fas fa-cloud-arrow-up"></i> Collect &amp; Submit <span>Contributors, curators, and admins</span></div>
+        <div class="ab-features">
             <div class="ab-feature">
                 <div class="ab-feature-icon" style="background:rgba(25,118,80,.1);color:#197650;">
-                    <i class="fas fa-database"></i>
+                    <i class="fas fa-wand-magic-sparkles"></i>
                 </div>
-                <h5>Data Management</h5>
-                <p>Store and organize reef monitoring data with standardized formats, ensuring consistency and reliability across all submissions.</p>
+                <h5>Guided Three-Step Upload</h5>
+                <p>Complete Assessment Info, add Transects, then Preview and Confirm. Progress indicators and validation keep every submission consistent.</p>
+            </div>
+            <div class="ab-feature">
+                <div class="ab-feature-icon" style="background:rgba(14,124,134,.1);color:var(--rt-teal);">
+                    <i class="fas fa-table-list"></i>
+                </div>
+                <h5>Per-Transect CPCe Workbooks</h5>
+                <p>Upload one CPCe Excel workbook per transect, choose the correct worksheet, set depth and length, and place the transect with a live map preview and coordinates.</p>
+            </div>
+            <div class="ab-feature">
+                <div class="ab-feature-icon" style="background:rgba(2,132,199,.1);color:#0284c7;">
+                    <i class="fas fa-images"></i>
+                </div>
+                <h5>CPCe Pair Viewer</h5>
+                <p>Attach 50+ <code>.cpc</code> files with their original images. The viewer matches by base filename, shows only valid pairs, and keeps unmatched uploads safely retained.</p>
+            </div>
+            <div class="ab-feature">
+                <div class="ab-feature-icon" style="background:rgba(21,128,61,.1);color:#15803d;">
+                    <i class="fas fa-floppy-disk"></i>
+                </div>
+                <h5>Save Draft &amp; Resume</h5>
+                <p>Save at Step 1, 2, or 3 and return later. Multiple drafts are supported, and entered fields, transect uploads, worksheet choices, and the exact saved step are restored.</p>
             </div>
             <div class="ab-feature">
                 <div class="ab-feature-icon" style="background:rgba(180,83,9,.1);color:#b45309;">
-                    <i class="fas fa-shield-alt"></i>
+                    <i class="fas fa-clipboard-check"></i>
                 </div>
-                <h5>Quality Assurance</h5>
-                <p>Built-in approval workflows ensure that all data contributions are reviewed and verified before being added to the system.</p>
+                <h5>My Assessments &amp; Resubmission</h5>
+                <p>Track pending, approved, and rejected submissions. Reopen details, continue drafts, edit and resubmit rejected work, or delete drafts and eligible rejected assessments.</p>
+            </div>
+        </div>
+
+        <div class="ab-group-title"><i class="fas fa-shield-halved"></i> Manage &amp; Assure Quality <span>Curators and admins</span></div>
+        <div class="ab-features">
+            <div class="ab-feature">
+                <div class="ab-feature-icon" style="background:rgba(37,99,235,.1);color:#2563eb;">
+                    <i class="fas fa-magnifying-glass-chart"></i>
+                </div>
+                <h5>Curator Review &amp; Approval</h5>
+                <p>Work through pending submissions, open the full assessment, verify the CPCe data and transect pairs, then approve or reject with a documented reason.</p>
+            </div>
+            <div class="ab-feature">
+                <div class="ab-feature-icon" style="background:rgba(124,58,237,.1);color:#7c3aed;">
+                    <i class="fas fa-user-shield"></i>
+                </div>
+                <h5>User &amp; Role Management</h5>
+                <p>Create, edit, approve, reject, and remove accounts. Assign admin, curator, or contributor access and review pending registrations.</p>
+            </div>
+            <div class="ab-feature">
+                <div class="ab-feature-icon" style="background:rgba(13,148,136,.1);color:#0d9488;">
+                    <i class="fas fa-map-location-dot"></i>
+                </div>
+                <h5>Location &amp; Boundary Management</h5>
+                <p>Maintain the province &rarr; municipality &rarr; barangay hierarchy, draw or import boundaries, move records, bulk delete, and inspect locations on a map.</p>
+            </div>
+            <div class="ab-feature">
+                <div class="ab-feature-icon" style="background:rgba(217,119,6,.1);color:#d97706;">
+                    <i class="fas fa-fish"></i>
+                </div>
+                <h5>Tau Taxonomy Management</h5>
+                <p>Organize coral families and taxa used for Tau counts. Add, edit, and remove families and species so diversity reporting stays standardized.</p>
+            </div>
+            <div class="ab-feature">
+                <div class="ab-feature-icon" style="background:rgba(220,38,38,.1);color:#dc2626;">
+                    <i class="fas fa-ruler-combined"></i>
+                </div>
+                <h5>Transect Reference Coordinates</h5>
+                <p>Store known transect start and end coordinates per barangay. These references power map suggestions when contributors place new transects.</p>
+            </div>
+            <div class="ab-feature">
+                <div class="ab-feature-icon" style="background:rgba(71,85,105,.1);color:#475569;">
+                    <i class="fas fa-bell"></i>
+                </div>
+                <h5>Notifications &amp; Profiles</h5>
+                <p>Receive in-app notifications for review outcomes and account activity. Manage profile photos, personal details, passwords, and Google-linked profiles.</p>
             </div>
         </div>
     </div>
 </section>
 
-<!-- How It Works -->
+<!-- Guide -->
+<section class="ab-section" style="padding:0 1rem;" id="guide">
+    <div class="container">
+        <div class="ab-section-header">
+            <h2>System Guide</h2>
+            <p>Step-by-step instructions for public visitors, contributors, and curators</p>
+        </div>
+
+        <div class="ab-toc">
+            <a href="#guide-public"><i class="fas fa-globe"></i> Public Visitor</a>
+            <a href="#guide-contributor"><i class="fas fa-pen"></i> Contributor</a>
+            <a href="#guide-curator"><i class="fas fa-edit"></i> Curator</a>
+            <a href="#standards"><i class="fas fa-list-check"></i> Data Standards</a>
+        </div>
+
+        <div class="ab-guide-grid">
+            <div class="ab-guide-card" id="guide-public">
+                <div class="ab-guide-head">
+                    <div class="ab-guide-head-icon" style="background:rgba(14,124,134,.1);color:var(--rt-teal);"><i class="fas fa-globe"></i></div>
+                    <div>
+                        <h4>Public Visitor</h4>
+                        <p>No account needed to explore approved reef data.</p>
+                    </div>
+                </div>
+                <div class="ab-guide-body">
+                    <div class="ab-guide-step"><div class="ab-guide-num">1</div><div><strong>Open the Explorer</strong><span>Go to <a href="{% url 'public_dashboard' %}">Explore</a> to see the national reef map and summary cards.</span></div></div>
+                    <div class="ab-guide-step"><div class="ab-guide-num">2</div><div><strong>Filter the view</strong><span>Choose a province, municipality, barangay, year range, or health condition. Filters update the map, trends, and summaries together.</span></div></div>
+                    <div class="ab-guide-step"><div class="ab-guide-num">3</div><div><strong>Drill into a location</strong><span>Click a municipality marker to open its barangays, then click a barangay to view details, assessment history, and transects.</span></div></div>
+                    <div class="ab-guide-step"><div class="ab-guide-num">4</div><div><strong>Read the summaries</strong><span>Use Reef Health Summary, Coral Cover Trends, and Data Summary to compare sites. Click a top or vulnerable site to jump to it.</span></div></div>
+                    <div class="ab-guide-step"><div class="ab-guide-num">5</div><div><strong>Use the timeline</strong><span>Select a year and day in the Transect Timeline to isolate one assessment&rsquo;s transects on the map.</span></div></div>
+                    <div class="ab-guide-step"><div class="ab-guide-num">6</div><div><strong>Open an assessment</strong><span>View the full public assessment page for methods, contributors, grades, CPCe summaries, and files.</span></div></div>
+                    <div class="ab-guide-note"><i class="fas fa-circle-info"></i> Only approved assessments are publicly visible. Pending and rejected submissions remain private to their owner and reviewers.</div>
+                </div>
+            </div>
+
+            <div class="ab-guide-card" id="guide-contributor">
+                <div class="ab-guide-head">
+                    <div class="ab-guide-head-icon" style="background:rgba(14,124,134,.1);color:var(--rt-teal);"><i class="fas fa-pen"></i></div>
+                    <div>
+                        <h4>Contributor</h4>
+                        <p>Submit reef assessments and track them through review.</p>
+                    </div>
+                </div>
+                <div class="ab-guide-body">
+                    <div class="ab-guide-step"><div class="ab-guide-num">1</div><div><strong>Register and sign in</strong><span>Create an account at <a href="{% url 'register' %}">Register</a> or sign in. New contributor accounts need approval before submitting.</span></div></div>
+                    <div class="ab-guide-step"><div class="ab-guide-num">2</div><div><strong>Start an assessment</strong><span>From the dashboard choose <strong>Upload Assessment.</strong> In Step 1, enter the date, methodology, author, location, contributors, and description. Add site images or a thesis PDF if available.</span></div></div>
+                    <div class="ab-guide-step"><div class="ab-guide-num">3</div><div><strong>Add each transect</strong><span>In Step 2, upload one CPCe Excel file, pick its worksheet, set Shallow / Deep / N&frasl;A depth and transect length, place the coordinates on the map, then attach 50+ <code>.cpc</code> files and their matching original images.</span></div></div>
+                    <div class="ab-guide-step"><div class="ab-guide-num">4</div><div><strong>Preview everything</strong><span>Step 3 shows overall and per-transect CPCe summaries, Tau, cover, lengths, depths, and paired files. Use the back button to correct anything.</span></div></div>
+                    <div class="ab-guide-step"><div class="ab-guide-num">5</div><div><strong>Confirm and submit</strong><span>Choose <strong>Confirm &amp; Save Assessment</strong> to send it to the review queue. The system checks duplicate coordinates and required files first.</span></div></div>
+                    <div class="ab-guide-step"><div class="ab-guide-num">6</div><div><strong>Track and revise</strong><span>Open <strong>My Assessments</strong> to see Draft, Pending Review, Approved, or Rejected status. Resume drafts, open details, or edit and resubmit a rejected assessment.</span></div></div>
+                    <div class="ab-guide-note"><i class="fas fa-floppy-disk"></i> Use <strong>Save Draft</strong> at any step. Your entered fields, uploaded files, worksheet selection, and current step are restored when you resume.</div>
+                </div>
+            </div>
+
+            <div class="ab-guide-card" id="guide-curator">
+                <div class="ab-guide-head">
+                    <div class="ab-guide-head-icon" style="background:rgba(180,83,9,.1);color:#b45309;"><i class="fas fa-edit"></i></div>
+                    <div>
+                        <h4>Curator</h4>
+                        <p>Verify contributor submissions and manage contributor accounts.</p>
+                    </div>
+                </div>
+                <div class="ab-guide-body">
+                    <div class="ab-guide-step"><div class="ab-guide-num">1</div><div><strong>Check the dashboard</strong><span>Review pending, approved, and rejected counts plus recent activity and the assessment map.</span></div></div>
+                    <div class="ab-guide-step"><div class="ab-guide-num">2</div><div><strong>Open the review queue</strong><span>Go to <strong>Assessments</strong> and filter by Pending Review, Approved, or Rejected. Saved drafts also appear there for your own work.</span></div></div>
+                    <div class="ab-guide-step"><div class="ab-guide-num">3</div><div><strong>Inspect the full submission</strong><span>Check the assessment information, location, methodology, contributors, CPCe summary, per-transect measurements, and matched <code>.cpc</code> + image pairs.</span></div></div>
+                    <div class="ab-guide-step"><div class="ab-guide-num">4</div><div><strong>Approve or reject</strong><span>Use the confirmation screen to approve, or reject with a clear reason so the contributor can correct and resubmit.</span></div></div>
+                    <div class="ab-guide-step"><div class="ab-guide-num">5</div><div><strong>Manage contributors</strong><span>Open <strong>Contributors</strong> to create, edit, approve, or reject contributor accounts.</span></div></div>
+                    <div class="ab-guide-step"><div class="ab-guide-num">6</div><div><strong>Create your own assessments</strong><span>Curators can also use the guided upload flow. Find your drafts in the Assessments list.</span></div></div>
+                    <div class="ab-guide-note"><i class="fas fa-circle-check"></i> Approved assessments immediately become available in the public explorer and public assessment pages.</div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</section>
+
+<!-- Standards -->
+<section class="ab-section" style="padding:0 1rem;" id="standards">
+    <div class="container">
+        <div class="ab-section-header">
+            <h2>Data Standards &amp; Scoring</h2>
+            <p>How ReefTrack keeps submissions consistent, comparable, and verifiable</p>
+        </div>
+        <div class="ab-standards">
+            <div class="ab-standard">
+                <div class="ab-standard-icon" style="background:rgba(14,124,134,.1);color:var(--rt-teal);"><i class="fas fa-table"></i></div>
+                <div>
+                    <h5>One transect, one workbook</h5>
+                    <p>Each transect uses one CPCe Excel file and one selected worksheet. Depth is exactly one of Shallow, Deep, or N&frasl;A. Transect length is entered by the user and is never taken from the Excel file.</p>
+                </div>
+            </div>
+            <div class="ab-standard">
+                <div class="ab-standard-icon" style="background:rgba(37,99,235,.1);color:#2563eb;"><i class="fas fa-images"></i></div>
+                <div>
+                    <h5>Validated CPCe pairs</h5>
+                    <p>Submissions require at least 50 <code>.cpc</code> files with matching original images. Matching is by base filename and case-insensitive; extra files are accepted and retained, but only matched pairs appear in the viewer.</p>
+                </div>
+            </div>
+            <div class="ab-standard">
+                <div class="ab-standard-icon" style="background:rgba(220,38,38,.1);color:#dc2626;"><i class="fas fa-location-crosshairs"></i></div>
+                <div>
+                    <h5>Duplicate coordinate protection</h5>
+                    <p>A transect cannot reuse coordinates already present in the same assessment. The system keeps showing a persistent error until the duplicate is corrected or dismissed.</p>
+                </div>
+            </div>
+            <div class="ab-standard">
+                <div class="ab-standard-icon" style="background:rgba(22,163,74,.1);color:#16a34a;"><i class="fas fa-scale-balanced"></i></div>
+                <div>
+                    <h5>Licuanan et al. (2020) grading</h5>
+                    <p>Hard coral cover is graded A (&gt;44%), B (&gt;33&ndash;44%), C (&gt;22&ndash;33%), or D (0&ndash;22%). Tau is the count of distinct hard-coral taxa, not the sum of species per transect. <a href="https://doi.org/10.31398/tpjf/27.2.2020-0008" target="_blank" rel="noopener noreferrer">Read the scale paper</a>.</p>
+                </div>
+            </div>
+            <div class="ab-standard">
+                <div class="ab-standard-icon" style="background:rgba(139,92,246,.1);color:#8b5cf6;"><i class="fas fa-calculator"></i></div>
+                <div>
+                    <h5>Unique-transect summaries</h5>
+                    <p>Data Summary counts each unique transect once even when a transect is reused across assessments. Tau summarises distinct taxa for the selected scope.</p>
+                </div>
+            </div>
+            <div class="ab-standard">
+                <div class="ab-standard-icon" style="background:rgba(71,85,105,.1);color:#475569;"><i class="fas fa-lock"></i></div>
+                <div>
+                    <h5>Verified public data</h5>
+                    <p>Only approved assessments feed the public map, trends, health summary, and assessment pages. Reviewers keep pending and rejected records out of public view.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- Roles matrix -->
 <section class="ab-section" style="padding:0 1rem;">
     <div class="container">
         <div class="ab-section-header">
-            <h2>How It Works</h2>
-            <p>A simple workflow for effective reef monitoring</p>
+            <h2>Who Can Do What</h2>
+            <p>Access at a glance</p>
         </div>
-        <div class="ab-steps">
-            <div class="ab-step">
-                <div class="ab-step-num" style="background:var(--rt-teal);">1</div>
-                <h5>Register</h5>
-                <p>Sign up as a contributor and wait for admin approval.</p>
-            </div>
-            <div class="ab-step">
-                <div class="ab-step-num" style="background:var(--rt-coral);">2</div>
-                <h5>Submit Data</h5>
-                <p>Record your coral reef observations and field measurements.</p>
-            </div>
-            <div class="ab-step">
-                <div class="ab-step-num" style="background:#b45309;">3</div>
-                <h5>Review</h5>
-                <p>Curators review and verify your submitted data.</p>
-            </div>
-            <div class="ab-step">
-                <div class="ab-step-num" style="background:#197650;">4</div>
-                <h5>Analyze</h5>
-                <p>View analytics and insights from verified reef data.</p>
-            </div>
+        <div class="ab-matrix-wrap">
+            <table class="ab-matrix">
+                <thead>
+                    <tr>
+                        <th>Capability</th>
+                        <th>Public</th>
+                        <th>Contributor</th>
+                        <th>Curator</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr><td>Explore approved reef data</td><td class="ab-yes"><i class="fas fa-check"></i></td><td class="ab-yes"><i class="fas fa-check"></i></td><td class="ab-yes"><i class="fas fa-check"></i></td></tr>
+                    <tr><td>Create assessments and save drafts</td><td class="ab-no">&mdash;</td><td class="ab-yes"><i class="fas fa-check"></i></td><td class="ab-yes"><i class="fas fa-check"></i></td></tr>
+                    <tr><td>Edit and resubmit rejected work</td><td class="ab-no">&mdash;</td><td class="ab-yes"><i class="fas fa-check"></i></td><td class="ab-yes"><i class="fas fa-check"></i></td></tr>
+                    <tr><td>Review, approve, and reject assessments</td><td class="ab-no">&mdash;</td><td class="ab-no">&mdash;</td><td class="ab-yes"><i class="fas fa-check"></i></td></tr>
+                    <tr><td>Manage contributor accounts</td><td class="ab-no">&mdash;</td><td class="ab-no">&mdash;</td><td class="ab-yes"><i class="fas fa-check"></i></td></tr>
+                </tbody>
+            </table>
         </div>
     </div>
 </section>
@@ -186,9 +448,15 @@
                 <a href="{% url 'login' %}" class="ab-cta-btn ab-cta-btn-outline">
                     <i class="fas fa-sign-in-alt"></i> Login
                 </a>
+                <a href="{% url 'public_dashboard' %}" class="ab-cta-btn ab-cta-btn-outline">
+                    <i class="fas fa-map-marked-alt"></i> Explore Data
+                </a>
                 {% else %}
                 <a href="{% url 'dashboard' %}" class="ab-cta-btn ab-cta-btn-primary">
                     <i class="fas fa-tachometer-alt"></i> Go to Dashboard
+                </a>
+                <a href="{% url 'public_dashboard' %}" class="ab-cta-btn ab-cta-btn-outline">
+                    <i class="fas fa-map-marked-alt"></i> Explore Data
                 </a>
                 {% endif %}
             </div>

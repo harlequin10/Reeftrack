@@ -285,6 +285,15 @@ body{visibility:visible!important;opacity:1!important;overflow:hidden!important;
         </div>
         <div class="rt-dash-sitesbox" id="topExc"></div>
         <div class="rt-dash-sitesbox" id="topPoor"></div>
+        <div style="margin-top:.7rem;font-size:.7rem;line-height:1.5;color:var(--rt-ink-soft);">
+          <i class="fas fa-info-circle"></i>
+          Scaling:
+          <a href="https://doi.org/10.31398/tpjf/27.2.2020-0008" target="_blank" rel="noopener noreferrer"
+             title="Licuanan et al. (2020) — New Scales to Guide the Assessment of Hard Coral Cover and Diversity in the Philippines"
+             style="color:var(--rt-teal);font-weight:600;text-decoration:none;">Licuanan et al. (2020)</a>
+          hard-coral-cover scale &mdash;
+          A &gt;44%, B &gt;33&ndash;44%, C &gt;22&ndash;33%, D 0&ndash;22%.
+        </div>
       </div>
     </div>
     <div class="rt-dash-card">
@@ -1679,14 +1688,30 @@ function updScopeStats(ms){
 
 function updHealth(ms){
   var all=[];
-  ms.forEach(function(m){m.b.forEach(function(b){if(b.lcv!==null)all.push({name:b.name+', '+m.name+', '+m.province,cover:b.lcv,mid:m.id,bid:b.id});});});
-  var ex=all.filter(function(s){return s.cover>=65;}).sort(function(a,b){return b.cover-a.cover;}).slice(0,3);
-  var po=all.filter(function(s){return s.cover<25;}).sort(function(a,b){return a.cover-b.cover;}).slice(0,3);
+  ms.forEach(function(m){m.b.forEach(function(b){
+    if(b.lcv!==null&&typeof b.lcv!=='undefined'&&isFinite(Number(b.lcv))){
+      all.push({name:b.name+', '+m.name+', '+m.province,cover:Number(b.lcv),mid:m.id,bid:b.id});
+    }
+  });});
+  // Rank by the site's latest cover instead of fixed 65/25 cutoffs, which no
+  // Licuanan A-D boundary uses. Top = highest cover; vulnerable = lowest.
+  var desc=all.slice().sort(function(a,b){return b.cover-a.cover;});
+  var asc=all.slice().sort(function(a,b){return a.cover-b.cover;});
+  // Leave at least one site for the vulnerable list in small scopes, and never
+  // list the same site as both a top site and a vulnerable site.
+  var exCount=all.length>3?3:Math.max(1,all.length-1);
+  var ex=desc.slice(0,exCount);
+  var topKeys={};ex.forEach(function(s){topKeys[s.mid+'|'+s.bid]=1;});
+  var po=asc.filter(function(s){return !topKeys[s.mid+'|'+s.bid];}).slice(0,3);
+  function siteTag(s,cls){
+    var c=licuananCategoryColor(s.cover);
+    return '<span class="rt-dash-stag '+cls+'" style="border-color:'+c+';color:'+c+'" onclick="window.ZB('+s.mid+','+s.bid+')">'+s.name+' ('+s.cover+'% · '+licuananCoralHealth(s.cover)+')</span>';
+  }
   var eh='<strong>Top Sites:</strong><br>';if(!ex.length)eh+='<small>None found</small>';
-  ex.forEach(function(s){eh+='<span class="rt-dash-stag rt-dash-stag-e" onclick="window.ZB('+s.mid+','+s.bid+')">'+s.name+' ('+s.cover+'%)</span>';});
+  ex.forEach(function(s){eh+=siteTag(s,'rt-dash-stag-e');});
   document.getElementById('topExc').innerHTML=eh;
   var ph='<strong>Most Vulnerable Sites:</strong><br>';if(!po.length)ph+='<small>None found</small>';
-  po.forEach(function(s){ph+='<span class="rt-dash-stag rt-dash-stag-p" onclick="window.ZB('+s.mid+','+s.bid+')">'+s.name+' ('+s.cover+'%)</span>';});
+  po.forEach(function(s){ph+=siteTag(s,'rt-dash-stag-p');});
   document.getElementById('topPoor').innerHTML=ph;
 }
 

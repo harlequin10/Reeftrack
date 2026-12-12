@@ -1,0 +1,302 @@
+{% load static %}
+{% comment %}
+Step-specific guide for the assessment workspace.
+guide_context="assessment" -> Step 1 (Assessment Info)
+guide_context="transects"  -> Step 2 (Add Transects)
+guide_context="preview"    -> Step 3 (Preview & Confirm)
+{% endcomment %}
+<style>
+    .rt-ug{border:1px solid #dbe7e9;border-radius:14px;background:#fbfefd;margin-bottom:1.25rem;overflow:hidden;}
+    .rt-ug[open]{box-shadow:0 4px 16px rgba(14,124,134,.06);}
+    .rt-ug summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:.7rem;padding:.9rem 1rem;user-select:none;}
+    .rt-ug summary::-webkit-details-marker{display:none;}
+    .rt-ug summary:hover{background:#f4fbfa;}
+    .rt-ug-summary-icon{width:38px;height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;flex-shrink:0;background:rgba(14,124,134,.1);color:#0e7c86;font-size:.95rem;}
+    .rt-ug-summary-text{flex-grow:1;min-width:0;}
+    .rt-ug-summary-text strong{display:block;color:#11324a;font-size:.92rem;line-height:1.3;}
+    .rt-ug-summary-text small{display:block;color:#64748b;font-size:.75rem;line-height:1.4;}
+    .rt-ug-chevron{color:#94a3b8;font-size:.75rem;transition:transform .2s;flex-shrink:0;}
+    .rt-ug[open] .rt-ug-chevron{transform:rotate(180deg);}
+    .rt-ug-body{padding:0 1rem 1rem;border-top:1px solid #e7eff0;}
+    .rt-ug-now{display:flex;align-items:flex-start;gap:.5rem;margin:.85rem 0;padding:.55rem .7rem;border-radius:9px;background:rgba(14,124,134,.07);border:1px solid rgba(14,124,134,.14);color:#115e59;font-size:.78rem;line-height:1.45;}
+    .rt-ug-now i{margin-top:.12rem;color:#0e7c86;}
+    .rt-ug-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:.55rem;margin:.85rem 0 1rem;}
+    .rt-ug-step{background:#fff;border:1px solid #e5ecee;border-radius:10px;padding:.6rem .65rem;}
+    .rt-ug-step.is-current{border-color:#0e7c86;background:#f2fbfa;box-shadow:inset 0 0 0 1px rgba(14,124,134,.18);}
+    .rt-ug-step span{display:flex;align-items:center;gap:.35rem;color:#0e7c86;font-size:.66rem;font-weight:800;text-transform:uppercase;letter-spacing:.04em;margin-bottom:.2rem;}
+    .rt-ug-step span i{font-size:.62rem;}
+    .rt-ug-step strong{display:block;color:#11324a;font-size:.78rem;line-height:1.3;margin-bottom:.1rem;}
+    .rt-ug-step small{display:block;color:#64748b;font-size:.68rem;line-height:1.4;}
+    .rt-ug-title{display:flex;align-items:center;gap:.4rem;margin:1rem 0 .5rem;color:#11324a;font-size:.8rem;font-weight:800;}
+    .rt-ug-title:first-of-type{margin-top:.25rem;}
+    .rt-ug-title i{color:#0e7c86;}
+    .rt-ug-files{display:grid;grid-template-columns:repeat(2,1fr);gap:.5rem;}
+    .rt-ug-file{display:flex;align-items:flex-start;gap:.55rem;background:#fff;border:1px solid #e5ecee;border-radius:10px;padding:.55rem .65rem;}
+    .rt-ug-file-icon{width:30px;height:30px;border-radius:8px;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:.78rem;}
+    .rt-ug-file-name{color:#11324a;font-size:.76rem;font-weight:700;line-height:1.3;margin-bottom:.1rem;}
+    .rt-ug-file-name code{font-size:.72rem;color:#0e7c86;}
+    .rt-ug-file-meta{color:#64748b;font-size:.69rem;line-height:1.45;}
+    .rt-ug-tag{display:inline-block;padding:.05rem .35rem;border-radius:999px;font-size:.6rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;margin-left:.25rem;vertical-align:middle;}
+    .rt-ug-tag-req{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;}
+    .rt-ug-tag-opt{background:#f1f5f9;color:#475569;border:1px solid #e2e8f0;}
+    .rt-ug-tag-step2{background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;}
+    .rt-ug-note{margin:.75rem 0 0;padding:.6rem .7rem;border-radius:9px;background:#fff8e7;border:1px solid #fde7b0;color:#7c5a12;font-size:.73rem;line-height:1.5;}
+    .rt-ug-note i{color:#b45309;}
+    .rt-ug-note code{color:#92400e;}
+    .rt-ug-help{margin-top:.7rem;font-size:.72rem;color:#64748b;}
+    .rt-ug-help a{color:#0e7c86;font-weight:700;text-decoration:none;}
+    .rt-ug-help a:hover{text-decoration:underline;}
+    /* Example data blocks */
+    .rt-ug-example{display:grid;grid-template-columns:1fr 1fr;gap:.6rem;align-items:start;}
+    .rt-ug-example-card{background:#fff;border:1px solid #e5ecee;border-radius:10px;overflow:hidden;}
+    .rt-ug-example-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.5rem .65rem;background:#f6faf9;border-bottom:1px solid #e7eff0;color:#11324a;font-size:.74rem;font-weight:800;}
+    .rt-ug-example-head i{color:#0e7c86;}
+    .rt-ug-example-body{padding:.55rem .65rem;}
+    .rt-ug-table{width:100%;border-collapse:collapse;font-size:.71rem;}
+    .rt-ug-table th,.rt-ug-table td{padding:.3rem .4rem;border-bottom:1px solid #edf2f3;text-align:left;vertical-align:top;}
+    .rt-ug-table th{color:#64748b;font-weight:700;font-size:.65rem;text-transform:uppercase;letter-spacing:.03em;width:44%;}
+    .rt-ug-table td{color:#11324a;font-weight:600;}
+    .rt-ug-table tr:last-child th,.rt-ug-table tr:last-child td{border-bottom:0;}
+    .rt-ug-table code{font-size:.69rem;color:#0e7c86;font-weight:700;}
+    .rt-ug-pairs{display:flex;flex-direction:column;gap:.3rem;font-size:.71rem;}
+    .rt-ug-pair{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;padding:.3rem .45rem;border-radius:7px;background:#f8fbfb;border:1px solid #e9f0f1;}
+    .rt-ug-pair code{font-size:.69rem;color:#0e7c86;font-weight:700;background:transparent;padding:0;}
+    .rt-ug-pair .rt-ug-pair-plus{color:#94a3b8;font-size:.62rem;}
+    .rt-ug-pair .rt-ug-pair-tick{color:#16a34a;font-size:.6rem;margin-left:auto;}
+    .rt-ug-code{margin:0;padding:.65rem .75rem;border-radius:9px;background:#0f2a33;color:#d8f3f0;font-size:.66rem;line-height:1.55;overflow:auto;max-height:230px;white-space:pre;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;}
+    .rt-ug-code .c{color:#7dd3c7;}
+    .rt-ug-code .k{color:#fbbf24;}
+    .rt-ug-code .g{color:#86efac;}
+    .rt-ug-sub{border:1px solid #e5ecee;border-radius:10px;background:#fff;margin-top:.5rem;}
+    .rt-ug-sub summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:.45rem;padding:.5rem .65rem;font-size:.72rem;font-weight:700;color:#0e7c86;background:#f8fbfb;border-radius:10px;}
+    .rt-ug-sub summary::-webkit-details-marker{display:none;}
+    .rt-ug-sub[open] summary{border-bottom:1px solid #e7eff0;border-radius:10px 10px 0 0;}
+    .rt-ug-sub .rt-ug-code{border-radius:0 0 9px 9px;max-height:260px;}
+    .rt-ug-sub-body{padding:.55rem .65rem;font-size:.71rem;color:#475569;line-height:1.5;}
+    .rt-ug-samples{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:.55rem;}
+    .rt-ug-sample{display:inline-flex;align-items:center;gap:.35rem;padding:.35rem .6rem;border-radius:8px;border:1px solid #cfe7e5;background:#f2fbfa;color:#0e7c86;font-size:.7rem;font-weight:700;text-decoration:none;}
+    .rt-ug-sample:hover{background:#e6f7f5;color:#0b5f66;text-decoration:none;}
+    .rt-ug-visual-single{position:relative;margin-top:.55rem;border:1px solid #e5ecee;border-radius:10px;overflow:hidden;background:#0b3a4a;}
+    .rt-ug-visual-main{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;}
+    .rt-ug-visual-thumb{position:absolute;left:10px;bottom:10px;width:118px;border:2px solid rgba(255,255,255,.92);border-radius:8px;overflow:hidden;box-shadow:0 4px 12px rgba(2,20,30,.45);}
+    .rt-ug-visual-thumb img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;}
+    .rt-ug-visual-thumb span{position:absolute;left:0;right:0;bottom:0;background:rgba(6,32,44,.8);color:#fff;font-size:.55rem;font-weight:700;text-align:center;padding:.12rem 0;letter-spacing:.02em;}
+    .rt-ug-visual-caption{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem .7rem;margin-top:.45rem;font-size:.7rem;color:#64748b;}
+    .rt-ug-visual-caption strong{color:#11324a;}
+    .rt-ug-visual-hint{display:inline-flex;align-items:center;gap:.3rem;padding:.1rem .45rem;border-radius:999px;background:#f1f5f9;border:1px solid #e2e8f0;font-size:.62rem;font-weight:700;color:#475569;}
+    .rt-ug-visual-note{margin-top:.45rem;font-size:.68rem;color:#64748b;line-height:1.5;}
+    .rt-ug-visual-note i{color:#0e7c86;}
+    .rt-ug-check{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:.35rem .7rem;}
+    .rt-ug-check li{display:flex;align-items:flex-start;gap:.4rem;font-size:.71rem;color:#475569;line-height:1.45;}
+    .rt-ug-check li i{color:#16a34a;font-size:.62rem;margin-top:.22rem;flex-shrink:0;}
+    .rt-ug-check strong{white-space:nowrap;}
+    @media(max-width:900px){.rt-ug-example{grid-template-columns:1fr;}}
+    @media(max-width:767px){
+        .rt-ug-steps{grid-template-columns:1fr;}
+        .rt-ug-files{grid-template-columns:1fr;}
+        .rt-ug-check{grid-template-columns:1fr;}
+        .rt-ug-visual-thumb{width:88px;left:8px;bottom:8px;}
+    }
+</style>
+<details class="rt-ug"{% if guide_context != 'preview' %} open{% endif %}>
+    <summary>
+        <div class="rt-ug-summary-icon"><i class="fas fa-circle-question"></i></div>
+        <div class="rt-ug-summary-text">
+            {% if guide_context == 'transects' %}
+            <strong>Step 2 Guide &mdash; what to enter and upload per transect</strong>
+            <small>Includes example coordinates, file names, and a sample CPCe workbook, `.cpc`, and image pair.</small>
+            {% elif guide_context == 'preview' %}
+            <strong>Step 3 Guide &mdash; what to check before you submit</strong>
+            <small>Review the CPCe results, transects, and matched files, then confirm.</small>
+            {% else %}
+            <strong>Step 1 Guide &mdash; assessment details and photos</strong>
+            <small>What to fill in now, and what to prepare for Step 2.</small>
+            {% endif %}
+        </div>
+        <i class="fas fa-chevron-down rt-ug-chevron"></i>
+    </summary>
+    <div class="rt-ug-body">
+        {% if guide_context == 'transects' %}
+        <div class="rt-ug-now"><i class="fas fa-ruler-horizontal"></i><div><strong>You are on Step 2 &mdash; Add Transects.</strong> Add one transect at a time. Each needs its own CPCe workbook + worksheet, coordinates, one depth, a manually entered length, and at least 50 matched <code>.cpc</code> + image pairs.</div></div>
+        {% elif guide_context == 'preview' %}
+        <div class="rt-ug-now"><i class="fas fa-eye"></i><div><strong>You are on Step 3 &mdash; Preview &amp; Confirm.</strong> Check the details and the CPCe summaries below. If something is wrong, go back. When everything is correct, confirm to submit for curator review.</div></div>
+        {% else %}
+        <div class="rt-ug-now"><i class="fas fa-info-circle"></i><div><strong>You are on Step 1 &mdash; Assessment Info.</strong> Enter the assessment details and upload at least one assessment photo. The thesis PDF is optional; transect files come in Step 2.</div></div>
+        {% endif %}
+
+        <div class="rt-ug-steps">
+            <div class="rt-ug-step{% if guide_context != 'transects' and guide_context != 'preview' %} is-current{% endif %}">
+                <span><i class="fas fa-file-lines"></i> Step 1</span>
+                <strong>Assessment Info</strong>
+                <small>Date, location, methodology, contributors, description, photos, and optional thesis PDF.</small>
+            </div>
+            <div class="rt-ug-step{% if guide_context == 'transects' %} is-current{% endif %}">
+                <span><i class="fas fa-ruler-horizontal"></i> Step 2</span>
+                <strong>Add Transects</strong>
+                <small>For each transect: CPCe workbook + sheet, depth, length, coordinates, and 50+ <code>.cpc</code> + image pairs.</small>
+            </div>
+            <div class="rt-ug-step{% if guide_context == 'preview' %} is-current{% endif %}">
+                <span><i class="fas fa-circle-check"></i> Step 3</span>
+                <strong>Preview &amp; Confirm</strong>
+                <small>Review the CPCe summaries, transects, and matched files, then submit for curator review.</small>
+            </div>
+        </div>
+
+        {% if guide_context == 'transects' %}
+        <div class="rt-ug-title"><i class="fas fa-table-list"></i> Example transect &mdash; what to enter</div>
+        <div class="rt-ug-example">
+            <div class="rt-ug-example-card">
+                <div class="rt-ug-example-head"><span>Transect fields</span><i class="fas fa-pen-to-square"></i></div>
+                <div class="rt-ug-example-body">
+                    <table class="rt-ug-table">
+                        <tr><th>Depth zone</th><td>Shallow</td></tr>
+                        <tr><th>Transect length</th><td><code>50</code> m <span style="font-weight:400;color:#94a3b8;">(you type this)</span></td></tr>
+                        <tr><th>Estimated depth</th><td><code>5</code> m (optional)</td></tr>
+                        <tr><th>Start (lat, lng)</th><td><code>6.1069231, 125.1728450</code></td></tr>
+                        <tr><th>End (lat, lng)</th><td><code>6.1069231, 125.1737160</code></td></tr>
+                        <tr><th>Worksheet</th><td><code>1</code></td></tr>
+                    </table>
+                </div>
+            </div>
+            <div class="rt-ug-example-card">
+                <div class="rt-ug-example-head"><span>File pairs for this transect</span><i class="fas fa-link"></i></div>
+                <div class="rt-ug-example-body">
+                    <div class="rt-ug-pairs">
+                        <div class="rt-ug-pair"><code>PA280381.cpc</code><span class="rt-ug-pair-plus">+</span><code>PA280381.JPG</code><i class="fas fa-check rt-ug-pair-tick"></i></div>
+                        <div class="rt-ug-pair"><code>PA280382.cpc</code><span class="rt-ug-pair-plus">+</span><code>PA280382.JPG</code><i class="fas fa-check rt-ug-pair-tick"></i></div>
+                        <div class="rt-ug-pair"><code>PA280383.cpc</code><span class="rt-ug-pair-plus">+</span><code>PA280383.JPG</code><i class="fas fa-check rt-ug-pair-tick"></i></div>
+                        <div class="rt-ug-pair" style="border-style:dashed;background:#fff;"><code>&hellip; up to 50 or more pairs</code></div>
+                    </div>
+                    <div class="rt-ug-samples">
+                        <a class="rt-ug-sample" href="{% static 'files/sample_cpc_format.xlsx' %}?v=3" download><i class="fas fa-file-excel"></i> Sample workbook (.xlsx)</a>
+                        <a class="rt-ug-sample" href="{% static 'files/PA280381.cpc' %}" download><i class="fas fa-file-code"></i> Sample .cpc</a>
+                        <a class="rt-ug-sample" href="{% static 'files/PA280381.JPG' %}" download><i class="fas fa-image"></i> Sample image (.JPG)</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="rt-ug-title"><i class="fas fa-images"></i> What a matched pair looks like</div>
+        <div class="rt-ug-visual-single">
+            <img class="rt-ug-visual-main" src="{% static 'files/PA280381_overlay.jpg' %}" alt="PA280381.JPG with 50 CPCe point markers overlaid from PA280381.cpc" loading="lazy">
+            <div class="rt-ug-visual-thumb"><img src="{% static 'files/PA280381.JPG' %}" alt="The original image PA280381.JPG" loading="lazy"><span>Original image</span></div>
+        </div>
+        <div class="rt-ug-visual-caption">
+            <span><strong>PA280381.JPG + PA280381.cpc</strong> &mdash; the same frame with its 50 CPCe points</span>
+            <span class="rt-ug-visual-hint"><i class="fas fa-magnifying-glass-plus"></i> Markers enlarged for clarity</span>
+        </div>
+        <div class="rt-ug-visual-note"><i class="fas fa-circle-info"></i> When the base filenames match, ReefTrack pairs the files and draws the <code>.cpc</code> points over the image, exactly like this. <strong>These sample files are synthetic examples for this guide, not real survey data.</strong> You still need at least 50 pairs per transect.</div>
+
+        <details class="rt-ug-sub">
+            <summary><i class="fas fa-file-code"></i> See what a `.cpc` file looks like</summary>
+            <pre class="rt-ug-code">PA280381.JPG,PA280381.JPG,60000,45000,3000,2250
+TRANSECT,1
+DATE,2026-11-28
+OBSERVER,J. Dela Cruz
+POINTS,50
+<span class="c">50</span>
+<span class="c">5123,3387</span>
+<span class="c">4980,3412</span>
+<span class="c">&hellip; one row per annotated point (x,y) &hellip;</span>
+A,Acropora branching (ACB),point A
+B,Diploastrea heliopora (DIP),point B</pre>
+            <div class="rt-ug-sub-body">
+                Line 1 names the original image. The 6th line is the point count, followed by that many <code>x,y</code> rows and then the category annotations. CPCe writes this automatically &mdash; upload the files as exported, without editing.
+            </div>
+        </details>
+
+        <details class="rt-ug-sub">
+            <summary><i class="fas fa-table"></i> See the RESULTS SUMMARY CHART we read</summary>
+            <pre class="rt-ug-code"><span class="k">RESULTS SUMMARY CHART</span>
+Category                    Points    %
+<span class="g">CORAL (HC)</span>                  170    34
+<span class="g">ALGAE ASSEMBLAGE (AA)</span>        60    12
+<span class="g">ABIOTIC (AB)</span>                200    40
+<span class="g">MACROALGAE (MA)</span>               0     0
+<span class="g">HALIMEDA (HA)</span>                40     8
+<span class="g">OTHER BIOTA (OB)</span>             25     5
+<span class="g">TAPE, SHADOW, BLOCKS, IND (TWB)</span>  5   1</pre>
+            <div class="rt-ug-sub-body">
+                The workbook may contain several sheets. Pick the worksheet whose <strong>RESULTS SUMMARY CHART</strong> belongs to this transect. The chart is read from the sheet you select; length is never taken from the file.
+            </div>
+        </details>
+
+        <div class="rt-ug-title"><i class="fas fa-circle-check"></i> Checklist before you click Add This Transect</div>
+        <ul class="rt-ug-check">
+            <li><i class="fas fa-check"></i> One CPCe Excel workbook selected and its worksheet chosen.</li>
+            <li><i class="fas fa-check"></i> Start and end coordinates entered in latitude, longitude order.</li>
+            <li><i class="fas fa-check"></i> Exactly one depth: Shallow, Deep, or N/A.</li>
+            <li><i class="fas fa-check"></i> Transect length entered manually.</li>
+            <li><i class="fas fa-check"></i> At least 50 <code>.cpc</code> files, each with readable point data.</li>
+            <li><i class="fas fa-check"></i> At least 50 matching original images (same base filename).</li>
+            <li><i class="fas fa-check"></i> Coordinates are not already used by another transect in this assessment.</li>
+            <li><i class="fas fa-check"></i> Choose <strong>Save Draft</strong> if you need to continue later &mdash; files are kept.</li>
+        </ul>
+
+        <div class="rt-ug-note">
+            <i class="fas fa-link"></i>
+            <strong>Pairing and limits:</strong> matching is case-insensitive and extensions may differ, so <code>PA280381.CPC</code> still pairs with <code>pa280381.jpeg</code>. Extra files are kept but only matched pairs appear in the viewer. Maximum sizes: workbook 5 MB, each <code>.cpc</code> 5 MB, each image 25 MB. Duplicate coordinates inside one assessment are blocked.
+        </div>
+
+        {% elif guide_context == 'preview' %}
+        <div class="rt-ug-title"><i class="fas fa-list-check"></i> Check these before confirming</div>
+        <ul class="rt-ug-check">
+            <li><i class="fas fa-check"></i> Date, location, methodology, author, and contributors are correct.</li>
+            <li><i class="fas fa-check"></i> Each transect shows the expected depth, length, and coordinates.</li>
+            <li><i class="fas fa-check"></i> The CPCe summary percentages look right for every transect.</li>
+            <li><i class="fas fa-check"></i> Matched <code>.cpc</code> + image pairs are present in the viewer.</li>
+            <li><i class="fas fa-check"></i> No duplicate transect coordinates are flagged.</li>
+            <li><i class="fas fa-check"></i> Assessment photos and optional thesis are attached.</li>
+        </ul>
+
+        <div class="rt-ug-title"><i class="fas fa-arrow-right-long"></i> What happens after you confirm</div>
+        <ul class="rt-ug-check">
+            <li><i class="fas fa-clock"></i> The assessment moves to <strong>pending curator review</strong>.</li>
+            <li><i class="fas fa-circle-check"></i> If approved, it appears on the public map, trends, and assessment pages.</li>
+            <li><i class="fas fa-pen"></i> If rejected, you can <strong>Edit &amp; Resubmit</strong> from your workspace.</li>
+            <li><i class="fas fa-floppy-disk"></i> Need more time? Use <strong>Save Draft</strong> and resume later.</li>
+        </ul>
+
+        <div class="rt-ug-note">
+            <i class="fas fa-triangle-exclamation"></i>
+            <strong>Before submitting:</strong> open each transect's CPCe details and confirm the points and percentages. Once confirmed, fix-ups need the curator to reject the submission before you can edit it again.
+        </div>
+
+        {% else %}
+        <div class="rt-ug-title"><i class="fas fa-folder-open"></i> What you need for Step 1</div>
+        <div class="rt-ug-files">
+            <div class="rt-ug-file">
+                <div class="rt-ug-file-icon" style="background:#ecfdf5;color:#16a34a;"><i class="fas fa-image"></i></div>
+                <div>
+                    <div class="rt-ug-file-name">Assessment photos <span class="rt-ug-tag rt-ug-tag-req">Required</span></div>
+                    <div class="rt-ug-file-meta">At least 1 underwater photo. Any common image format. Maximum 10 MB per photo.</div>
+                </div>
+            </div>
+            <div class="rt-ug-file">
+                <div class="rt-ug-file-icon" style="background:#fef2f2;color:#dc2626;"><i class="fas fa-file-pdf"></i></div>
+                <div>
+                    <div class="rt-ug-file-name">Assessment thesis <span class="rt-ug-tag rt-ug-tag-opt">Optional</span></div>
+                    <div class="rt-ug-file-meta"><code>.pdf</code> only, must be a valid PDF. Maximum 20 MB.</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="rt-ug-title"><i class="fas fa-pen-to-square"></i> Details to fill in</div>
+        <ul class="rt-ug-check">
+            <li><i class="fas fa-check"></i> Assessment date and methodology.</li>
+            <li><i class="fas fa-check"></i> Province, municipality, and barangay.</li>
+            <li><i class="fas fa-check"></i> Author and any contributors.</li>
+            <li><i class="fas fa-check"></i> Short description or notes about the survey.</li>
+            <li><i class="fas fa-check"></i> At least one assessment photo.</li>
+            <li><i class="fas fa-check"></i> Optional thesis PDF.</li>
+        </ul>
+
+        <div class="rt-ug-note">
+            <i class="fas fa-arrow-right-long"></i>
+            <strong>Prepare for Step 2:</strong> for every transect you will need one CPCe Excel workbook with a <strong>RESULTS SUMMARY CHART</strong>, at least 50 <code>.cpc</code> files, and at least 50 matching original images. You can start gathering them while you fill in this step, or use <strong>Save Draft</strong> and come back later.
+        </div>
+        {% endif %}
+
+        <div class="rt-ug-help"><i class="fas fa-book-open"></i> Need the full walkthrough? Read the <a href="{% url 'about' %}#guide-contributor">Contributor Guide</a> or use <strong>Save Draft</strong> to continue later.</div>
+    </div>
+</details>
