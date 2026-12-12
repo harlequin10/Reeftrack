@@ -1,0 +1,70 @@
+<!-- Saved in-progress session drafts; submitted assessments are listed separately. -->
+<style>
+    #draftAssessments .rt-draft-resume{
+        display:inline-flex!important;
+        align-items:center!important;
+        justify-content:center!important;
+        gap:.35rem;
+        line-height:1.2!important;
+        text-align:center!important;
+        vertical-align:middle!important;
+        padding-top:.3rem!important;
+        padding-bottom:.3rem!important;
+    }
+    #draftAssessments .rt-draft-resume i,
+    #draftAssessments .rt-draft-resume span{
+        display:inline-block;
+        line-height:1!important;
+        margin:0!important;
+        vertical-align:middle;
+    }
+</style>
+<div class="am-table-card mb-4" id="draftAssessments" style="margin-bottom:1rem;background:#fff;">
+    <div style="padding:1rem 1.25rem;border-bottom:1px solid #f1f5f9;display:flex;align-items:center;justify-content:space-between;gap:.75rem;">
+        <h5 style="margin:0;font-size:1rem;font-weight:800;color:var(--rt-navy);"><i class="fas fa-floppy-disk" style="color:#16a34a;"></i> Drafts</h5>
+        <span class="am-badge submitted" style="background:#f1f5f9;color:#475569;">{{ assessment_drafts|length }}</span>
+    </div>
+    {% if assessment_drafts %}
+    <div class="table-responsive">
+        <table class="am-tbl table table-sm mb-0">
+            <thead>
+                <tr><th>Location</th><th>Date</th><th>Transects</th><th>Last Saved</th><th>Status</th><th>Actions</th></tr>
+            </thead>
+            <tbody>
+                {% for d in assessment_drafts %}
+                <tr data-status="draft" data-search="{{ d.barangay_name }} {{ d.municipality_name }} {{ d.province_name }}">
+                    <td>
+                        <div class="am-loc-name"><strong>{{ d.barangay_name }}</strong></div>
+                        <div class="am-loc-sub" style="color:#94a3b8;font-size:.73rem;">
+                            {% if d.municipality_name %}{{ d.municipality_name }}{% endif %}
+                            {% if d.province_name %}{% if d.municipality_name %}, {% endif %}{{ d.province_name }}{% endif %}
+                        </div>
+                    </td>
+                    <td>{{ d.assessment_date|date:"M d, Y"|default:"—" }}</td>
+                    <td>{{ d.transect_count }}</td>
+                    <td>{{ d.updated_at|slice:":10"|default:"—" }}</td>
+                    <td><span class="am-badge submitted" style="background:#fef3c7;color:#b45309;border:1px solid #fde68a;"><i class="fas fa-pen"></i> Draft</span></td>
+                    <td>
+                        <div class="am-actions d-flex flex-wrap gap-1">
+                            <a href="{% url 'upload_assessment' %}?draft={{ d.id }}" class="btn btn-sm btn-outline-primary rt-draft-resume" title="Resume editing">
+                                <i class="fas fa-edit" aria-hidden="true"></i><span>Resume</span>
+                            </a>
+                            <button type="button" class="btn btn-sm btn-outline-danger" title="Delete draft"
+                                    onclick="openDraftDeleteModal('{{ d.id|escapejs }}', '{{ d.barangay_name|escapejs }}', '{{ d.municipality_name|escapejs }}')">
+                                <i class="fas fa-trash"></i> Delete
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="am-empty" style="padding:1.5rem;">
+        <p style="margin:0;">No saved drafts. Save an incomplete assessment to keep working on it later.</p>
+    </div>
+    {% endif %}
+</div>
+
+{% include "includes/assessment_draft_delete_modal.html" %}

@@ -55,15 +55,9 @@
                     <div class="card border-info">
                         <div class="card-header bg-info text-white py-2 d-flex justify-content-between align-items-center">
                             <h6 class="mb-0"><i class="fas fa-history"></i> Previous Transects for {{ pending.barangay_name|default:"this barangay" }}</h6>
-                            <button type="button" class="btn btn-sm btn-light" id="showAllSugMapBtn">
-                                <i class="fas fa-map"></i> Show All on Map
-                            </button>
                         </div>
                         <div class="card-body py-2">
                             <p class="small text-muted mb-2">Select a previous transect to auto-fill coordinates, or create a new one below.</p>
-                            <div id="allSugMapContainer" style="display:none;" class="mb-3">
-                                <div id="allSugMap" style="height:350px; border-radius:8px; border:1px solid #dee2e6;"></div>
-                            </div>
                             <div id="suggestionsList" class="row g-2"></div>
                         </div>
                     </div>
@@ -117,6 +111,24 @@
                                 </div>
                             </div>
                             {% endif %}
+
+                            <!-- Map Preview: keep the boundary, references, and current transect visible while editing. -->
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold"><i class="fas fa-map"></i> Map Preview</label>
+                                <div id="transectMap" style="height:420px; border-radius:8px; border:1px solid #dee2e6;"></div>
+                                <div class="form-text">Updates live as coordinates, depth, or transect length change. Use references below or matching suggestions above.</div>
+                                <div class="d-flex gap-3 mt-2 flex-wrap">
+                                    <small><span style="display:inline-block; width:14px; height:3px; background:#06b6d4; vertical-align:middle;"></span> Shallow</small>
+                                    <small><span style="display:inline-block; width:14px; height:3px; background:#2563eb; vertical-align:middle;"></span> Deep</small>
+                                    <small><span style="display:inline-block; width:14px; height:3px; background:#6c757d; vertical-align:middle;"></span> N/A</small>
+                                    {% if barangay_boundary %}
+                                    <small><span style="display:inline-block; width:12px; height:12px; background:rgba(14,124,134,.15); border:2px solid #0E7C86; vertical-align:middle;"></span> {{ barangay.name|default:pending.barangay_name }} boundary</small>
+                                    {% endif %}
+                                    {% if transects %}
+                                    <small><span style="display:inline-block; width:14px; height:3px; background:#6c757d; vertical-align:middle;"></span> Previous transects</small>
+                                    {% endif %}
+                                </div>
+                            </div>
 
                             <!-- Reference Match Alert -->
                             <div id="refMatchAlert" class="alert alert-warning d-none mb-3" role="alert">
@@ -198,14 +210,28 @@
                                             <label class="form-label small fw-bold">
                                                 <i class="fas fa-file-excel text-success"></i> CPCe Excel File
                                             </label>
+                                            {% if pending_transect.staged_excel_filename %}
+                                            <div class="form-text mb-1"><i class="fas fa-floppy-disk"></i> Saved in draft: <strong>{{ pending_transect.staged_excel_filename }}</strong></div>
+                                            {% endif %}
                                             <input type="file" class="form-control form-control-sm"
                                                    name="excel" id="excel" accept=".xlsx,.xls"{% if not pending_transect.editing %} required{% endif %}>
-                                            <div class="mt-2" id="sheetPickerWrap" style="display:none;">
+                                            <div class="mt-2" id="sheetPickerWrap" style="display:{% if sheet_value or sheet_names %}block{% else %}none{% endif %};">
                                                 <label class="form-label small fw-bold">
                                                     <i class="fas fa-table-list text-info"></i> Which sheet is this transect?
                                                 </label>
                                                 <select class="form-select form-select-sm" name="sheet" id="sheet">
-                                                    <option value="">Detecting sheets&hellip;</option>
+                                                    {% if sheet_names %}
+                                                        {% for name in sheet_names %}
+                                                            <option value="{{ name }}" {% if sheet_value == name %}selected{% endif %}>{{ name }}</option>
+                                                        {% endfor %}
+                                                        {% if sheet_value and sheet_value not in sheet_names %}
+                                                            <option value="{{ sheet_value }}" selected>{{ sheet_value }}</option>
+                                                        {% endif %}
+                                                    {% elif sheet_value %}
+                                                        <option value="{{ sheet_value }}" selected>{{ sheet_value }}</option>
+                                                    {% else %}
+                                                        <option value="">Detecting sheets&hellip;</option>
+                                                    {% endif %}
                                                 </select>
                                                 <div class="form-text" id="sheetHelp">
                                                     Pick the worksheet that belongs to this transect. All sheets in the workbook are listed; those with a CPCe RESULTS SUMMARY CHART are marked.
@@ -222,6 +248,9 @@
                                             <label class="form-label small fw-bold mt-3">
                                                 <i class="fas fa-file-alt text-success"></i> CPCe Source Files (.cpc)
                                             </label>
+                                            {% if pending_transect.staged_cpce_cpc_filenames %}
+                                            <div class="form-text mb-1"><i class="fas fa-floppy-disk"></i> Saved in draft: <strong>{{ pending_transect.staged_cpce_cpc_filenames|length }}</strong> `.cpc` file{{ pending_transect.staged_cpce_cpc_filenames|length|pluralize }}</div>
+                                            {% endif %}
                                             <input type="file" class="form-control form-control-sm"
                                                    name="cpce_cpc" id="cpce_cpc" accept=".cpc" multiple{% if not pending_transect.editing %} required{% endif %}>
                                             <div class="form-text">
@@ -233,6 +262,9 @@
                                             <label class="form-label small fw-bold mt-3">
                                                 <i class="fas fa-image text-success"></i> Original CPCe Images (.JPG/.JPEG/.PNG) <span class="text-danger">*</span>
                                             </label>
+                                            {% if pending_transect.staged_cpce_image_filenames %}
+                                            <div class="form-text mb-1"><i class="fas fa-floppy-disk"></i> Saved in draft: <strong>{{ pending_transect.staged_cpce_image_filenames|length }}</strong> image{{ pending_transect.staged_cpce_image_filenames|length|pluralize }}</div>
+                                            {% endif %}
                                             <input type="file" class="form-control form-control-sm"
                                                    name="cpce_images" id="cpce_images" accept=".jpg,.jpeg,.png" multiple>
                                             <div class="form-text">
@@ -244,26 +276,13 @@
                                 </div>
                             </div>
 
-                            <!-- Map Preview -->
-                            <div class="mt-3">
-                                <label class="form-label small fw-bold"><i class="fas fa-map"></i> Map Preview</label>
-                                <div id="transectMap" style="height:350px; border-radius:8px; border:1px solid #dee2e6;"></div>
-                                <div class="d-flex gap-3 mt-2 flex-wrap">
-                                    <small><span style="display:inline-block; width:14px; height:3px; background:#06b6d4; vertical-align:middle;"></span> Shallow</small>
-                                    <small><span style="display:inline-block; width:14px; height:3px; background:#2563eb; vertical-align:middle;"></span> Deep</small>
-                                    <small><span style="display:inline-block; width:14px; height:3px; background:#6c757d; vertical-align:middle;"></span> N/A</small>
-                                    {% if barangay_boundary %}
-                                    <small><span style="display:inline-block; width:12px; height:12px; background:rgba(14,124,134,.15); border:2px solid #0E7C86; vertical-align:middle;"></span> {{ barangay.name|default:pending.barangay_name }} boundary</small>
-                                    {% endif %}
-                                    {% if transects %}
-                                    <small><span style="display:inline-block; width:14px; height:3px; background:#6c757d; vertical-align:middle;"></span> Previous transects</small>
-                                    {% endif %}
-                                </div>
-                            </div>
 
                             <div class="mt-3 text-end">
+                                <button type="submit" name="action" value="save_draft" class="btn btn-outline-success me-2" formnovalidate>
+                                    <i class="fas fa-floppy-disk"></i> Save Draft
+                                </button>
                                 {% if pending_transect.editing %}
-                                <a href="?cancel_edit=1" class="btn btn-outline-secondary"><i class="fas fa-times"></i> Cancel</a>
+                                <a href="?cancel_edit=1" class="btn btn-outline-secondary me-2"><i class="fas fa-times"></i> Cancel</a>
                                 <button type="submit" class="btn btn-warning">
                                     <i class="fas fa-save"></i> Update Transect
                                 </button>
@@ -352,14 +371,16 @@
                             <i class="fas fa-arrow-left"></i> Back to Assessment Info
                         </a>
                     </div>
-                    <form method="POST" class="d-inline">
-                        {% csrf_token %}
-                        <input type="hidden" name="action" value="preview">
-                        <button type="submit" class="btn btn-success btn-lg"
-                                {% if not transects %}disabled{% endif %}>
-                            <i class="fas fa-eye"></i> Preview Assessment
-                        </button>
-                    </form>
+                    <div class="d-flex flex-wrap gap-2">
+                        <form method="POST" class="d-inline">
+                            {% csrf_token %}
+                            <input type="hidden" name="action" value="preview">
+                            <button type="submit" class="btn btn-success btn-lg"
+                                    {% if not transects %}disabled{% endif %}>
+                                <i class="fas fa-eye"></i> Preview Assessment
+                            </button>
+                        </form>
+                    </div>
                 </div>
             </div>
         </div>
@@ -378,6 +399,11 @@ document.addEventListener('DOMContentLoaded', function() {
     ];
 
     document.getElementById('addTransectForm').addEventListener('submit', function(e) {
+        // Save Draft preserves incomplete fields; bypass BOTH HTML5 and
+        // custom transect/CPCe validation. The server's save_draft branch
+        // runs before validation too.
+        if (e.submitter && e.submitter.name === 'action' && e.submitter.value === 'save_draft') { return; }
+
         var errors = [];
         coordFields.forEach(function(f) {
             var el = document.getElementById(f.id);
@@ -536,6 +562,11 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
         var depthMInput = document.getElementById('depth_m');
         var depthMText = (depthMInput && depthMInput.value.trim()) ? '<br><b>Estimated Depth:</b> ' + depthMInput.value.trim() + ' m' : '';
 
+        // Show user-entered transect length when provided; otherwise show
+        // the approximate distance implied by start/end coordinates.
+        var lengthInput = document.getElementById('length');
+        var enteredLength = (lengthInput && lengthInput.value.trim()) ? parseFloat(lengthInput.value) : NaN;
+
         if (transectLine) { map.removeLayer(transectLine); transectLine = null; }
         if (startMarker)  { map.removeLayer(startMarker);  startMarker = null; }
         if (endMarker)    { map.removeLayer(endMarker);    endMarker = null; }
@@ -551,7 +582,9 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
             bounds.push([sLat2, sLng2]);
         }
         if (sLat1 !== null && sLng1 !== null && sLat2 !== null && sLng2 !== null) {
-            transectLine = L.polyline([[sLat1, sLng1], [sLat2, sLng2]], {color: color, weight: 4, opacity: 0.9}).addTo(map).bindPopup('<b>Transect Type:</b> ' + depthLabel + ' Transect<br><b>Transect Length:</b> ' + formatLength(haversine(sLat1, sLng1, sLat2, sLng2)) + depthMText);
+            var measuredLength = haversine(sLat1, sLng1, sLat2, sLng2);
+            var shownLength = (!isNaN(enteredLength) && enteredLength >= 0) ? enteredLength : measuredLength;
+            transectLine = L.polyline([[sLat1, sLng1], [sLat2, sLng2]], {color: color, weight: 4, opacity: 0.9}).addTo(map).bindPopup('<b>Transect Type:</b> ' + depthLabel + ' Transect<br><b>Transect Length:</b> ' + formatLength(shownLength) + depthMText);
         }
 
         if (bounds.length === 1) {
@@ -564,13 +597,16 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
     document.querySelectorAll('.coord-input').forEach(function(el) {
         el.addEventListener('input', updateMap);
     });
-    ['depth', 'depth_m'].forEach(function(id) {
+    ['depth', 'depth_m', 'length'].forEach(function(id) {
         var el = document.getElementById(id);
         if (el) {
             el.addEventListener('input', updateMap);
             el.addEventListener('change', updateMap);
         }
     });
+
+    if (map) map.invalidateSize();
+    updateMap();
 
     // ── CPCe sheet picker: list the workbook's sheets as soon as a file is chosen ──
     var excelInput = document.getElementById('excel');
@@ -782,16 +818,12 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
                                         '</div>' +
                                     '</div>' +
                                     '<div class="d-flex gap-1">' +
-                                        '<button type="button" class="btn btn-sm btn-outline-info suggestion-map-btn" data-idx="' + idx + '" title="Show on map">' +
-                                            '<i class="fas fa-map"></i>' +
-                                        '</button>' +
                                         '<button type="button" class="btn btn-sm btn-success suggestion-use-btn" data-transect=\'' + JSON.stringify(s) + '\' title="Use these coordinates">' +
                                             '<i class="fas fa-check"></i> Use' +
                                         '</button>' +
                                     '</div>' +
                                 '</div>' +
-                                '<div id="sugMap' + idx + '" style="height:200px; border-radius:6px; border:1px solid #dee2e6; display:none;" class="mt-2"></div>' +
-                            '</div>' +
+                             '</div>' +
                         '</div>';
 
                     col.querySelector('.suggestion-use-btn').addEventListener('click', function(e) {
@@ -805,31 +837,6 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
                         if (depthSel && t.depth) depthSel.value = t.depth;
                         updateMap();
                         document.getElementById('addTransectForm').scrollIntoView({behavior: 'smooth'});
-                    });
-
-                    col.querySelector('.suggestion-map-btn').addEventListener('click', function(e) {
-                        e.stopPropagation();
-                        if (!map) return;
-                        var mapEl = document.getElementById('sugMap' + idx);
-                        if (mapEl.style.display === 'none') {
-                            mapEl.style.display = 'block';
-                            if (!mapEl.dataset.init) {
-                                mapEl.dataset.init = '1';
-                                var sugMap = L.map('sugMap' + idx, {minZoom: 5, maxZoom: 18});
-                                L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {attribution: 'Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ, USGS', maxZoom: 18, maxNativeZoom: 16}).addTo(sugMap);
-                                addBoundaryTo(sugMap);
-                                var dColor = depthColor(s.depth);
-                                var sIcon = L.divIcon({className:'',html:'<div style="background:'+dColor+';color:#fff;font-weight:bold;width:18px;height:18px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:9px;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4);">S</div>',iconSize:[18,18],iconAnchor:[9,9]});
-                                var eIcon = L.divIcon({className:'',html:'<div style="background:'+dColor+';color:#fff;font-weight:bold;width:18px;height:18px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:9px;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4);">E</div>',iconSize:[18,18],iconAnchor:[9,9]});
-                                var b = [];
-                                if (s.start_lat && s.start_lng) { L.marker([s.start_lat,s.start_lng],{icon:sIcon}).addTo(sugMap); b.push([s.start_lat,s.start_lng]); }
-                                if (s.end_lat && s.end_lng) { L.marker([s.end_lat,s.end_lng],{icon:eIcon}).addTo(sugMap); b.push([s.end_lat,s.end_lng]); if(s.start_lat&&s.start_lng) L.polyline([[s.start_lat,s.start_lng],[s.end_lat,s.end_lng]],{color:dColor,weight:3}).addTo(sugMap); }
-                                if(b.length>0) sugMap.fitBounds(b,{padding:[20,20],maxZoom:15});
-                                else sugMap.setView([6.0,125.0],10);
-                            }
-                        } else {
-                            mapEl.style.display = 'none';
-                        }
                     });
 
                     list.appendChild(col);
@@ -894,33 +901,8 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
 
                 renderSuggestionPage();
 
-                document.getElementById('showAllSugMapBtn').addEventListener('click', function() {
-                    var container = document.getElementById('allSugMapContainer');
-                    if (container.style.display === 'none') {
-                        container.style.display = 'block';
-                        if (!container.dataset.init) {
-                            container.dataset.init = '1';
-                            var allMap = L.map('allSugMap', {minZoom: 5, maxZoom: 18});
-                            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {attribution: 'Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ, USGS', maxZoom: 18, maxNativeZoom: 16}).addTo(allMap);
-                            var bbAll = addBoundaryTo(allMap);
-                            var bds = [];
-                            allSuggestions.forEach(function(s, i) {
-                                var c = depthColor(s.depth);
-                                var shortLabel = s.date.replace(', 20','').replace(' ','');
-                                var tIcon = function(label) {
-                                    return L.divIcon({className:'',html:'<div style="background:'+c+';color:#fff;font-weight:bold;width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:9px;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4);">'+label+'</div>',iconSize:[20,20],iconAnchor:[10,10]});
-                                };
-                                if(s.start_lat&&s.start_lng){L.marker([s.start_lat,s.start_lng],{icon:tIcon(shortLabel)}).addTo(allMap).bindPopup(s.date+' Start');bds.push([s.start_lat,s.start_lng]);}
-                                if(s.end_lat&&s.end_lng){L.marker([s.end_lat,s.end_lng],{icon:tIcon(shortLabel)}).addTo(allMap).bindPopup(s.date+' End');bds.push([s.end_lat,s.end_lng]);if(s.start_lat&&s.start_lng)L.polyline([[s.start_lat,s.start_lng],[s.end_lat,s.end_lng]],{color:c,weight:3}).addTo(allMap);}
-                            });
-                            if(bds.length>0) allMap.fitBounds(bds,{padding:[30,30],maxZoom:15});
-                            else if (bbAll) allMap.fitBounds(bbAll.getBounds(),{padding:[30,30],maxZoom:15});
-                            else allMap.setView([6.0,125.0],10);
-                        }
-                    } else {
-                        container.style.display = 'none';
-                    }
-                });
+                // Main Map Preview at the top renders boundary, saved, and current transects.
+
             });
     }
     // ── Compute lengths for previously added transects ──

@@ -429,14 +429,19 @@
                     </div>
                     {% endif %}
 
-                    <div class="d-flex justify-content-between">
-                        <a href="{% url 'add_transect' %}" class="btn btn-outline-secondary btn-lg">
-                            <i class="fas fa-arrow-left"></i> Back to Transects
-                        </a>
-                        <button type="submit" class="btn btn-success btn-lg">
+                <div class="d-flex justify-content-between flex-wrap gap-2">
+                    <a href="{% url 'add_transect' %}" class="btn btn-outline-secondary btn-lg">
+                        <i class="fas fa-arrow-left"></i> Back to Transects
+                    </a>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="submit" name="action" value="save_draft" class="btn btn-outline-success btn-lg" formnovalidate>
+                            <i class="fas fa-floppy-disk"></i> Save Draft
+                        </button>
+                        <button type="submit" name="action" value="submit" class="btn btn-success btn-lg">
                             <i class="fas fa-check-circle"></i> Confirm & Save Assessment
                         </button>
                     </div>
+                </div>
                 </form>
             </div>
         </div>

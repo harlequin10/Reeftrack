@@ -2,6 +2,8 @@ import os
 import json
 import tempfile
 import shutil
+import copy
+import uuid
 from decimal import Decimal, InvalidOperation
 from urllib.parse import quote
 from django.conf import settings
@@ -18,6 +20,7 @@ from django.urls import reverse
 from django.db.models import Count, Q, Prefetch, Case, When, Value, Exists, OuterRef
 from django.db import transaction
 from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
 from .geoutils import centroid_of, parse_geometry_file, parse_manual_polygon, parse_decimal as _parse_decimal, apply_boundary_simple
 from .cpce import (parse_cpce_workbook, coral_species, CODE_FAMILY, list_sheets,
                    hcc_category, diversity_category, tau_count)
@@ -1653,6 +1656,22 @@ def _canonical_transect_coordinate_key(record):
     return min((start, end), (end, start))
 
 
+def _transect_uniqueness_key(assessment, transect):
+    """Stable key for counting reused/unique transects once per barangay."""
+    canonical = _canonical_transect_coordinate_key({
+        'start_lat': transect.start_lat,
+        'start_lng': transect.start_lng,
+        'end_lat': transect.end_lat,
+        'end_lng': transect.end_lng,
+    })
+    barangay_id = assessment.barangay_id
+    depth = transect.depth or ''
+    if canonical is not None:
+        return ('coords', barangay_id, canonical, depth)
+    # No complete coordinates: fall back to barangay + transect number.
+    return ('number', barangay_id, transect.transect_number, depth)
+
+
 def _find_duplicate_transect_coordinate(candidate, records, exclude_idx=None):
     """Return the index of another active transect sharing candidate coordinates."""
     key = _canonical_transect_coordinate_key(candidate)
@@ -2106,11 +2125,245 @@ def validate_species_list(species_items):
     return results
 
 
+def _removed_temp_image_reference(img_path, removed, tmp_dir=None):
+    """Match remove-temp-image references (relative, normalized, or basename)."""
+    removed_raw = [str(p).strip() for p in (removed or []) if str(p).strip()]
+    removed_norm = {p.replace('\\', '/').strip('/') for p in removed_raw}
+    removed_names = {os.path.basename(p.replace('\\', '/')) for p in removed_raw}
+    base = os.path.basename(img_path)
+    if base in removed_names or img_path in removed_raw:
+        return True
+    rel = ''
+    try:
+        rel = os.path.relpath(img_path, tmp_dir or os.path.dirname(img_path)).replace(os.sep, '/')
+    except (ValueError, TypeError):
+        pass
+    return bool(rel and (rel in removed_norm or rel.strip('/') in removed_norm))
+
+
+def _assessment_draft_label(pending):
+    """Short human-readable title for an in-progress assessment draft."""
+    barangay = (pending or {}).get('barangay_name') or 'New assessment'
+    location = ', '.join(filter(None, [
+        (pending or {}).get('municipality_name') or '',
+        (pending or {}).get('province_name') or '',
+    ]))
+    return barangay + (f', {location}' if location else '')
+
+
+def _persist_assessment_draft(request, pending, saved_step='assessment'):
+    """Save/update one named in-progress draft in a per-user session collection."""
+    pending = copy.deepcopy(pending or {})
+    pending['is_draft'] = True
+    request.session['pending_assessment'] = copy.deepcopy(pending)
+    pending_transect = copy.deepcopy(request.session.get('pending_transect') or {})
+
+    drafts = copy.deepcopy(request.session.get('assessment_drafts') or [])
+    active_id = request.session.get('active_assessment_draft_id')
+    now = timezone.now().isoformat()
+    snapshot = copy.deepcopy(pending)
+    updated = False
+    if active_id:
+        for rec in drafts:
+            if rec.get('id') == active_id:
+                rec['data'] = snapshot
+                rec['pending_transect'] = pending_transect
+                rec['saved_step'] = saved_step
+                rec['label'] = _assessment_draft_label(snapshot)
+                rec['updated_at'] = now
+                rec['transect_count'] = len(snapshot.get('transects') or [])
+                updated = True
+                break
+    if not updated:
+        active_id = uuid.uuid4().hex
+        drafts.append({
+            'id': active_id,
+            'data': snapshot,
+            'pending_transect': pending_transect,
+            'saved_step': saved_step,
+            'label': _assessment_draft_label(snapshot),
+            'created_at': now,
+            'updated_at': now,
+            'transect_count': len(snapshot.get('transects') or []),
+        })
+
+    request.session['assessment_drafts'] = drafts
+    request.session['active_assessment_draft_id'] = active_id
+    request.session.modified = True
+    return active_id
+
+
+@login_required
+@contributor_required
+@require_POST
+def delete_assessment_draft(request, draft_id):
+    """Delete one saved in-progress session draft; never touch submitted assessments."""
+    drafts = copy.deepcopy(request.session.get('assessment_drafts') or [])
+    rec = next((d for d in drafts if d.get('id') == draft_id), None)
+    if not rec:
+        messages.error(request, 'Draft not found.')
+        return redirect(_role_assessment_list_url_name(request))
+
+    remaining = [d for d in drafts if d.get('id') != draft_id]
+    old_tmp = (rec.get('data') or {}).get('tmp_dir')
+    active_id = request.session.get('active_assessment_draft_id')
+
+    request.session['assessment_drafts'] = remaining
+    if active_id == draft_id:
+        request.session.pop('active_assessment_draft_id', None)
+        request.session.pop('pending_assessment', None)
+        request.session.pop('pending_transect', None)
+    request.session.modified = True
+
+    remaining_tmp_dirs = {(d.get('data') or {}).get('tmp_dir') for d in remaining}
+    if old_tmp and old_tmp not in remaining_tmp_dirs:
+        shutil.rmtree(old_tmp, ignore_errors=True)
+
+    messages.success(request, 'Draft deleted. Other saved drafts and submitted assessments were not changed.')
+    return redirect(_role_assessment_list_url_name(request))
+
+
+def _remove_active_assessment_draft(request):
+    """Remove only the submitted/active draft; leave other saved drafts intact."""
+    active_id = request.session.pop('active_assessment_draft_id', None)
+    if not active_id:
+        return
+    drafts = request.session.get('assessment_drafts') or []
+    request.session['assessment_drafts'] = [d for d in drafts if d.get('id') != active_id]
+    request.session.modified = True
+
+
+def _save_assessment_draft_step1(request):
+    """Save Step 1 + any staged uploads into session draft; no DB assessment."""
+    pending = request.session.get('pending_assessment') or {}
+    tmp_dir = pending.get('tmp_dir') or tempfile.mkdtemp()
+    os.makedirs(tmp_dir, exist_ok=True)
+
+    removed = [p.strip() for p in request.POST.get('removed_images', '').split(',') if p.strip()]
+    existing_images = pending.get('image_tmps') or []
+    image_tmps = [p for p in existing_images if not _removed_temp_image_reference(p, removed, tmp_dir)]
+
+    thesis_pdf = request.FILES.get('thesis_pdf')
+    existing_thesis = pending.get('thesis_tmp') if pending else None
+    thesis_tmp = existing_thesis
+    if thesis_pdf:
+        if thesis_pdf.size > 20 * 1024 * 1024:
+            return pending, 'Thesis PDF must be under 20 MB.'
+        if not thesis_pdf.name.lower().endswith('.pdf'):
+            return pending, 'Thesis file must be a PDF.'
+        header = thesis_pdf.read(5)
+        thesis_pdf.seek(0)
+        if not header.startswith(b'%PDF'):
+            return pending, 'Uploaded thesis is not a valid PDF file.'
+        thesis_tmp = os.path.join(tmp_dir, 'thesis.pdf')
+        with open(thesis_tmp, 'wb') as f:
+            for chunk in thesis_pdf.chunks():
+                f.write(chunk)
+
+    images = request.FILES.getlist('images')
+    img_dir = os.path.join(tmp_dir, 'images')
+    os.makedirs(img_dir, exist_ok=True)
+    for img in images:
+        if img.size > 10 * 1024 * 1024:
+            return pending, f'Image "{img.name}" must be under 10 MB.'
+        if not (img.content_type or '').startswith('image/'):
+            return pending, f'File "{img.name}" is not a valid image.'
+        ext = os.path.splitext(img.name)[1] or '.jpg'
+        fd, img_path = tempfile.mkstemp(dir=img_dir, prefix='image_', suffix=ext)
+        os.close(fd)
+        with open(img_path, 'wb') as f:
+            for chunk in img.chunks():
+                f.write(chunk)
+        image_tmps.append(img_path)
+
+    municipality_id = request.POST.get('municipality', pending.get('municipality_id', ''))
+    barangay_id = request.POST.get('barangay', pending.get('barangay_id', ''))
+    province_id = request.POST.get('province', pending.get('province_id', ''))
+    assessment_date = request.POST.get('assessment_date', pending.get('assessment_date', ''))
+
+    municipality = None
+    if municipality_id:
+        try:
+            municipality = Municipality.objects.filter(id=municipality_id).first()
+        except (ValueError, TypeError):
+            municipality = None
+    barangay = None
+    if barangay_id:
+        try:
+            barangay = Barangay.objects.filter(id=barangay_id).first()
+        except (ValueError, TypeError):
+            barangay = None
+
+    methodology_raw = request.POST.get('methodology', pending.get('methodology') or 'photo_quadrat')
+    methodology_other = request.POST.get('methodology_other', pending.get('methodology_other') or '')
+    methodology_other = (methodology_other or '').strip()
+    methodology_author_raw = request.POST.get('methodology_author', pending.get('methodology_author') or '')
+    methodology_author_other = request.POST.get('methodology_author_other', pending.get('methodology_author_other') or '')
+    methodology_author_other = (methodology_author_other or '').strip()
+
+    draft = {
+        **pending,
+        'province_id': province_id or (municipality.province_id if municipality else pending.get('province_id', '')),
+        'municipality_id': municipality_id,
+        'barangay_id': barangay_id,
+        'municipality_name': municipality.name if municipality else pending.get('municipality_name', ''),
+        'barangay_name': barangay.name if barangay else pending.get('barangay_name', ''),
+        'province_name': municipality.province.name if municipality else pending.get('province_name', ''),
+        'assessment_date': assessment_date,
+        'methodology': methodology_raw,
+        'methodology_other': methodology_other,
+        'is_custom_methodology': methodology_raw == 'other',
+        'methodology_author': methodology_author_raw,
+        'methodology_author_other': methodology_author_other,
+        'is_custom_methodology_author': methodology_author_raw == 'other',
+        'description': (request.POST.get('description', pending.get('description', '')) or '').strip(),
+        'contributor_ids': [x.strip() for x in request.POST.get('contributors', ','.join(str(x) for x in pending.get('contributor_ids', []))).split(',') if x.strip()],
+        'contributor_names': request.POST.get('contributor_names', pending.get('contributor_names', '')),
+        'tmp_dir': tmp_dir,
+        'thesis_tmp': thesis_tmp,
+        'image_tmps': image_tmps,
+        'transects': pending.get('transects', []),
+        'is_draft': True,
+    }
+    return draft, None
+
+
 @login_required
 @contributor_required
 def upload_assessment(request):
     """Step 1: Assessment info + thesis PDF + images."""
     pending = request.session.get('pending_assessment')
+
+    if request.method != 'POST' and request.GET.get('new'):
+        old_draft = request.session.pop('pending_assessment', None) or {}
+        request.session.pop('pending_transect', None)
+        request.session.pop('active_assessment_draft_id', None)
+        pending = None
+        old_tmp = old_draft.get('tmp_dir')
+        saved_drafts = request.session.get('assessment_drafts') or []
+        saved_tmp_dirs = {(rec.get('data') or {}).get('tmp_dir') for rec in saved_drafts}
+        if old_tmp and old_tmp not in saved_tmp_dirs:
+            shutil.rmtree(old_tmp, ignore_errors=True)
+        request.session.modified = True
+
+    if request.method != 'POST' and request.GET.get('draft') and not request.GET.get('new'):
+        draft_id = request.GET.get('draft')
+        drafts = request.session.get('assessment_drafts') or []
+        rec = next((d for d in drafts if d.get('id') == draft_id), None)
+        if rec:
+            pending = copy.deepcopy(rec.get('data') or {})
+            request.session['pending_assessment'] = pending
+            request.session['pending_transect'] = copy.deepcopy(rec.get('pending_transect') or {})
+            request.session['active_assessment_draft_id'] = rec.get('id')
+            request.session.modified = True
+            saved_step = request.GET.get('step') or rec.get('saved_step') or 'assessment'
+            if saved_step == 'transects':
+                return redirect('add_transect')
+            if saved_step == 'preview':
+                return redirect('preview_assessment')
+        else:
+            messages.error(request, 'Draft not found.')
+            pending = None
 
     if request.method != 'POST':
         # Build image info list with preview URLs
@@ -2119,7 +2372,7 @@ def upload_assessment(request):
             tmp_dir_name = os.path.basename(pending.get('tmp_dir', ''))
             for img_path in pending.get('image_tmps', []):
                 # Get relative path from tmp_dir
-                rel_path = os.path.relpath(img_path, pending['tmp_dir'])
+                rel_path = os.path.relpath(img_path, pending['tmp_dir']) if pending.get('tmp_dir') else os.path.basename(img_path)
                 url = f'/api/temp-file/{tmp_dir_name}/{rel_path}'
                 name = os.path.basename(img_path)
                 image_info.append({'url': url, 'path': rel_path, 'name': name})
@@ -2139,6 +2392,15 @@ def upload_assessment(request):
             'thesis_url': thesis_url,
             'image_info': image_info,
         })
+
+    if request.POST.get('action') == 'save_draft':
+        draft, error = _save_assessment_draft_step1(request)
+        if error:
+            messages.error(request, error)
+        else:
+            _persist_assessment_draft(request, draft, 'assessment')
+            messages.success(request, 'Draft saved. You can find it in your assessment list and keep editing before submitting.')
+        return redirect('upload_assessment')
 
     municipality_id = request.POST.get('municipality')
     barangay_id = request.POST.get('barangay')
@@ -2160,7 +2422,6 @@ def upload_assessment(request):
         return redirect('upload_assessment')
 
     # Save files to temp dir, or keep existing files from session
-    import tempfile, shutil
 
     thesis_pdf = request.FILES.get('thesis_pdf')
     # Validate thesis PDF
@@ -2190,37 +2451,29 @@ def upload_assessment(request):
     existing_thesis = pending.get('thesis_tmp') if pending else None
     existing_images = pending.get('image_tmps') if pending else []
 
-    if thesis_pdf or images:
-        # New files uploaded — create fresh temp dir
-        tmp_dir = tempfile.mkdtemp()
+    removed = [p.strip() for p in request.POST.get('removed_images', '').split(',') if p.strip()]
+    tmp_dir = existing_tmp_dir or tempfile.mkdtemp()
+    os.makedirs(tmp_dir, exist_ok=True)
 
-        thesis_tmp = None
-        if thesis_pdf:
-            thesis_tmp = os.path.join(tmp_dir, 'thesis.pdf')
-            with open(thesis_tmp, 'wb') as f:
-                for chunk in thesis_pdf.chunks():
+    image_tmps = [p for p in existing_images if not _removed_temp_image_reference(p, removed, tmp_dir)]
+    thesis_tmp = existing_thesis
+    if thesis_pdf:
+        thesis_tmp = os.path.join(tmp_dir, 'thesis.pdf')
+        with open(thesis_tmp, 'wb') as f:
+            for chunk in thesis_pdf.chunks():
+                f.write(chunk)
+
+    if images:
+        img_dir = os.path.join(tmp_dir, 'images')
+        os.makedirs(img_dir, exist_ok=True)
+        for img in images:
+            ext = os.path.splitext(img.name)[1] or '.jpg'
+            fd, p = tempfile.mkstemp(dir=img_dir, prefix='image_', suffix=ext)
+            os.close(fd)
+            with open(p, 'wb') as f:
+                for chunk in img.chunks():
                     f.write(chunk)
-
-        image_tmps = []
-        if images:
-            img_dir = os.path.join(tmp_dir, 'images')
-            os.makedirs(img_dir)
-            for idx, img in enumerate(images):
-                p = os.path.join(img_dir, f'image_{idx}{os.path.splitext(img.name)[1]}')
-                with open(p, 'wb') as f:
-                    for chunk in img.chunks():
-                        f.write(chunk)
-                image_tmps.append(p)
-
-        # Clean old temp dir if different
-        if existing_tmp_dir and existing_tmp_dir != tmp_dir and os.path.isdir(existing_tmp_dir):
-            shutil.rmtree(existing_tmp_dir, ignore_errors=True)
-    else:
-        # No new files — keep existing from session, minus any removed
-        tmp_dir = existing_tmp_dir
-        thesis_tmp = existing_thesis
-        removed = [p for p in request.POST.get('removed_images', '').split(',') if p.strip()]
-        image_tmps = [p for p in existing_images if os.path.basename(p) not in removed and p not in removed]
+            image_tmps.append(p)
 
     # Validate images are present
     if not image_tmps:
@@ -2231,6 +2484,7 @@ def upload_assessment(request):
     barangay = get_object_or_404(Barangay, id=barangay_id, municipality=municipality)
 
     request.session['pending_assessment'] = {
+        'province_id': municipality.province_id,
         'municipality_id': municipality_id,
         'barangay_id': barangay_id,
         'municipality_name': str(municipality),
@@ -2587,6 +2841,148 @@ def pending_cpce_image_view(request, transect_idx, file_idx):
     return response
 
 
+def _uploaded_file_from_path(path, name=None, content_type=None):
+    """Recreate an uploaded file from a staged draft upload."""
+    if not path or not os.path.exists(path):
+        return None
+    with open(path, 'rb') as fh:
+        raw = fh.read()
+    return SimpleUploadedFile(name or os.path.basename(path), raw, content_type=content_type)
+
+
+def _restore_staged_transect_uploads(request):
+    """Use staged Save Draft uploads when no replacement files were chosen."""
+    pt = request.session.get('pending_transect') or {}
+
+    excel_file = request.FILES.get('excel')
+    if not excel_file:
+        staged_excel = pt.get('staged_excel_tmp')
+        if staged_excel and os.path.exists(staged_excel):
+            excel_file = _uploaded_file_from_path(
+                staged_excel,
+                pt.get('staged_excel_filename') or os.path.basename(staged_excel),
+            )
+
+    cpce_cpc_files = request.FILES.getlist('cpce_cpc')
+    if not cpce_cpc_files:
+        staged_paths = pt.get('staged_cpce_cpc_tmps') or []
+        staged_names = pt.get('staged_cpce_cpc_filenames') or []
+        cpce_cpc_files = [
+            _uploaded_file_from_path(
+                p,
+                staged_names[i] if i < len(staged_names) else os.path.basename(p),
+                content_type='text/plain',
+            )
+            for i, p in enumerate(staged_paths)
+            if p and os.path.exists(p)
+        ]
+
+    cpce_image_files = request.FILES.getlist('cpce_images')
+    if not cpce_image_files:
+        staged_paths = pt.get('staged_cpce_image_tmps') or []
+        staged_names = pt.get('staged_cpce_image_filenames') or []
+        cpce_image_files = [
+            _uploaded_file_from_path(
+                p,
+                staged_names[i] if i < len(staged_names) else os.path.basename(p),
+            )
+            for i, p in enumerate(staged_paths)
+            if p and os.path.exists(p)
+        ]
+
+    return excel_file, cpce_cpc_files, cpce_image_files
+
+
+def _stage_draft_transect_files(request, tmp_dir, draft):
+    """Stage any uploaded in-progress transect files without validating them."""
+    tmp_dir = tmp_dir or tempfile.mkdtemp()
+    os.makedirs(tmp_dir, exist_ok=True)
+    transect_number = draft.get('transect_number') or 1
+    root = os.path.join(tmp_dir, f't{transect_number}_draft_saved')
+
+    def write_upload(uploaded, path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'wb') as out:
+            for chunk in uploaded.chunks():
+                out.write(chunk)
+
+    excel_file = request.FILES.get('excel')
+    if excel_file:
+        ext = os.path.splitext(excel_file.name)[1] or '.xlsx'
+        excel_path = os.path.join(root, 'excel' + ext)
+        write_upload(excel_file, excel_path)
+        draft['staged_excel_tmp'] = excel_path
+        draft['staged_excel_filename'] = excel_file.name
+
+    cpc_files = request.FILES.getlist('cpce_cpc')
+    if cpc_files:
+        cpc_dir = os.path.join(root, 'cpce_cpc')
+        shutil.rmtree(cpc_dir, ignore_errors=True)
+        os.makedirs(cpc_dir, exist_ok=True)
+        staged_paths, staged_names = [], []
+        for n, uploaded in enumerate(cpc_files):
+            path = os.path.join(cpc_dir, f'cpce_{n}.cpc')
+            write_upload(uploaded, path)
+            staged_paths.append(path)
+            staged_names.append(uploaded.name)
+        draft['staged_cpce_cpc_tmps'] = staged_paths
+        draft['staged_cpce_cpc_filenames'] = staged_names
+
+    image_files = request.FILES.getlist('cpce_images')
+    if image_files:
+        image_dir = os.path.join(root, 'cpce_images')
+        shutil.rmtree(image_dir, ignore_errors=True)
+        os.makedirs(image_dir, exist_ok=True)
+        staged_paths, staged_names = [], []
+        for n, uploaded in enumerate(image_files):
+            ext = os.path.splitext(uploaded.name)[1].lower() or '.jpg'
+            path = os.path.join(image_dir, f'img_{n}{ext}')
+            write_upload(uploaded, path)
+            staged_paths.append(path)
+            staged_names.append(uploaded.name)
+        draft['staged_cpce_image_tmps'] = staged_paths
+        draft['staged_cpce_image_filenames'] = staged_names
+
+    return draft, tmp_dir
+
+
+def _capture_pending_transect_from_post(request):
+    """Capture raw in-progress transect fields for Save Draft without validating them."""
+    pending = request.session.get('pending_assessment') or {}
+    existing = request.session.get('pending_transect') or {}
+    posted = request.POST
+
+    def value(key, default=''):
+        return posted.get(key, existing.get(key, default))
+
+    index_raw = (posted.get('index') or '').strip()
+    idx = int(index_raw) if index_raw.isdigit() else existing.get('transect_index')
+    editing = bool(existing.get('editing')) or bool(index_raw)
+    transects = pending.get('transects') or []
+    transect_number = len(transects) + 1
+    if existing.get('transect_number'):
+        transect_number = existing.get('transect_number')
+    if editing and isinstance(idx, int) and 0 <= idx < len(transects):
+        transect_number = transects[idx].get('transect_number', idx + 1)
+
+    depth = value('depth', 'shallow') or 'shallow'
+
+    return {
+        **existing,
+        'transect_number': transect_number,
+        'depth': depth,
+        'start_lat': value('start_lat'),
+        'start_lng': value('start_lng'),
+        'end_lat': value('end_lat'),
+        'end_lng': value('end_lng'),
+        'length': value('length'),
+        'depth_m': value('depth_m'),
+        'sheet': value('sheet'),
+        'editing': editing,
+        'transect_index': idx,
+    }
+
+
 @login_required
 @contributor_required
 def add_transect(request):
@@ -2598,6 +2994,17 @@ def add_transect(request):
 
     if request.method == 'POST':
         action = request.POST.get('action', 'add')
+
+        if action == 'save_draft':
+            pending_transect = _capture_pending_transect_from_post(request)
+            tmp_dir = pending.get('tmp_dir') or tempfile.mkdtemp()
+            pending['tmp_dir'] = tmp_dir
+            pending_transect, tmp_dir = _stage_draft_transect_files(request, tmp_dir, pending_transect)
+            request.session['pending_assessment'] = pending
+            request.session['pending_transect'] = pending_transect
+            _persist_assessment_draft(request, pending, 'transects')
+            messages.success(request, 'Draft saved. You can find it in your assessment list and keep editing before submitting.')
+            return redirect('add_transect')
 
         if action == 'edit':
             idx = int(request.POST.get('index', 0))
@@ -2674,10 +3081,8 @@ def add_transect(request):
                         messages.error(request, f'{label} must be a valid number.')
                         return redirect('add_transect')
 
-            # Optional replacement uploads.
-            excel_file = request.FILES.get('excel')
-            cpce_cpc_files = request.FILES.getlist('cpce_cpc')
-            cpce_image_files = request.FILES.getlist('cpce_images')
+            # Optional replacement uploads; Save Draft can stage replacements too.
+            excel_file, cpce_cpc_files, cpce_image_files = _restore_staged_transect_uploads(request)
             new_sheet = (request.POST.get('sheet') or '').strip()
 
             if excel_file:
@@ -2817,9 +3222,7 @@ def add_transect(request):
             depth = request.POST.get('depth', 'shallow')
             if depth not in ('shallow', 'deep', 'na'):
                 depth = 'shallow'
-            excel_file = request.FILES.get('excel')
-            cpce_cpc_files = request.FILES.getlist('cpce_cpc')
-            cpce_image_files = request.FILES.getlist('cpce_images')
+            excel_file, cpce_cpc_files, cpce_image_files = _restore_staged_transect_uploads(request)
             start_lat = request.POST.get('start_lat')
             start_lng = request.POST.get('start_lng')
             end_lat = request.POST.get('end_lat')
@@ -2829,11 +3232,13 @@ def add_transect(request):
             sheet = (request.POST.get('sheet') or '').strip()
 
             def _save_pending():
-                request.session['pending_transect'] = {
+                pending_transect = dict(request.session.get('pending_transect') or {})
+                pending_transect.update({
                     'depth': depth, 'start_lat': start_lat, 'start_lng': start_lng,
                     'end_lat': end_lat, 'end_lng': end_lng, 'length': length, 'depth_m': depth_m,
                     'sheet': sheet,
-                }
+                })
+                request.session['pending_transect'] = pending_transect
 
             if not excel_file:
                 messages.error(request, 'A CPCe Excel file is required.')
@@ -3043,11 +3448,31 @@ def add_transect(request):
     barangay = None
     if pending.get('barangay_id'):
         barangay = Barangay.objects.filter(id=pending['barangay_id']).first()
+
+    pending_transect = request.session.get('pending_transect', {}) or {}
+    sheet_value = pending_transect.get('sheet') or pending_transect.get('sheet_name') or ''
+    sheet_names = []
+    excel_source = pending_transect.get('staged_excel_tmp') or pending_transect.get('excel_tmp') or ''
+    if not excel_source and pending_transect.get('editing'):
+        idx = pending_transect.get('transect_index')
+        if isinstance(idx, int) and 0 <= idx < len(pending['transects']):
+            excel_source = pending['transects'][idx].get('excel_tmp') or ''
+    if excel_source and os.path.exists(excel_source):
+        try:
+            sheets = list_sheets(excel_source) or []
+            sheet_names = [s.get('name') for s in sheets if s.get('name')]
+            if not sheet_value and sheets:
+                sheet_value = next((s.get('name') for s in sheets if s.get('has_summary')), sheets[0].get('name') or '')
+        except Exception:
+            sheet_names = []
+
     return render(request, 'contributor/add_transect.html', {
         'pending': pending,
         'transects': pending['transects'],
         'municipalities': Municipality.objects.all(),
-        'pending_transect': request.session.get('pending_transect', {}),
+        'pending_transect': pending_transect,
+        'sheet_value': sheet_value,
+        'sheet_names': sheet_names,
         'barangay': barangay,
         'barangay_boundary': (barangay.boundary if barangay else None),
     })
@@ -3252,6 +3677,11 @@ def confirm_assessment(request):
         messages.error(request, 'Session expired. Please start again.')
         return redirect('upload_assessment')
 
+    if request.POST.get('action') == 'save_draft':
+        _persist_assessment_draft(request, pending, 'preview')
+        messages.success(request, 'Draft saved. You can find it in your assessment list and keep editing before submitting.')
+        return redirect('preview_assessment')
+
     municipality_id = pending['municipality_id']
     barangay_id = pending['barangay_id']
     assessment_date = pending['assessment_date']
@@ -3430,7 +3860,9 @@ def confirm_assessment(request):
     tmp_dir = pending.get('tmp_dir')
     if tmp_dir and os.path.exists(tmp_dir):
         shutil.rmtree(tmp_dir, ignore_errors=True)
-    del request.session['pending_assessment']
+    request.session.pop('pending_assessment', None)
+    _remove_active_assessment_draft(request)
+    request.session.pop('pending_transect', None)
 
     if assessment_status == 'approved':
         species_count = populate_species_from_excel(assessment)
@@ -3658,6 +4090,28 @@ def create_contributor(request):
     })
 
 
+def _assessment_drafts_for_session(request):
+    """Serializable summary rows for all saved session drafts."""
+    saved_drafts = request.session.get('assessment_drafts') or []
+    draft_assessments = []
+    for rec in saved_drafts:
+        pending = rec.get('data') or {}
+        draft_assessments.append({
+            'id': rec.get('id'),
+            'label': rec.get('label') or _assessment_draft_label(pending),
+            'barangay_name': pending.get('barangay_name') or 'Incomplete location',
+            'municipality_name': pending.get('municipality_name') or '',
+            'province_name': pending.get('province_name') or '',
+            'assessment_date': pending.get('assessment_date') or '',
+            'methodology': pending.get('methodology') or '',
+            'transect_count': len(pending.get('transects') or []),
+            'saved_step': rec.get('saved_step') or 'assessment',
+            'updated_at': rec.get('updated_at') or rec.get('created_at') or '',
+        })
+    draft_assessments.sort(key=lambda d: d.get('updated_at') or '', reverse=True)
+    return draft_assessments
+
+
 @login_required
 @login_required
 @contributor_required
@@ -3670,9 +4124,13 @@ def my_assessments(request):
         'approved': assessments.filter(status='approved').count(),
         'rejected': assessments.filter(status='rejected').count(),
     }
+
     return render(request, 'contributor/my_assessments.html', {
         'assessments': assessments,
         'stats': stats,
+        'assessment_drafts': _assessment_drafts_for_session(request),
+        'has_draft': bool(request.session.get('assessment_drafts') or request.session.get('pending_assessment')),
+        'user_role': request.user.profile.role if hasattr(request.user, 'profile') else 'contributor',
     })
 
 
@@ -4951,6 +5409,7 @@ def admin_assessments(request):
         'provinces': provinces,
         'selected_province': Province.objects.defer('boundary', 'boundary_simple').filter(id=context['province_filter']).first() if context['province_filter'] else None,
         'selected_municipality': Municipality.objects.defer('boundary', 'boundary_simple').filter(id=context['municipality_filter']).first() if context['municipality_filter'] else None,
+        'assessment_drafts': _assessment_drafts_for_session(request),
     })
     return render(request, 'admin/assessments/index.html', context)
 
@@ -6755,6 +7214,7 @@ def curator_assessments(request):
         'provinces': provinces,
         'selected_province': Province.objects.defer('boundary', 'boundary_simple').filter(id=context['province_filter']).first() if context['province_filter'] else None,
         'selected_municipality': Municipality.objects.defer('boundary', 'boundary_simple').filter(id=context['municipality_filter']).first() if context['municipality_filter'] else None,
+        'assessment_drafts': _assessment_drafts_for_session(request),
     })
     return render(request, 'curator/assessments.html', context)
 
@@ -7245,7 +7705,7 @@ def public_dashboard_data(request):
     assessments = assessments.order_by('-assessment_date', '-approved_at')
 
     municipalities = {}
-    total_transects = 0
+    unique_transects = set()
     species_set = set()
     b_species = {}
     excellent = good = fair = poor = 0
@@ -7298,8 +7758,9 @@ def public_dashboard_data(request):
 
         transects_list = []
         for t in a.transects.all():
-            total_transects += 1
+            unique_transects.add(_transect_uniqueness_key(a, t))
             sp = list(t.species_data.all())
+            sp_ids = sorted({int(ts.species_id) for ts in sp})
             for ts in sp:
                 species_set.add(ts.species_id)
                 b_species.setdefault(b_id, set()).add(ts.species_id)
@@ -7307,10 +7768,11 @@ def public_dashboard_data(request):
                 'n': t.transect_number,
                 'depth': t.depth,
                 's': {
-                    's': [float(t.start_lat), float(t.start_lng)] if t.start_lat and t.start_lng else None,
-                    'e': [float(t.end_lat), float(t.end_lng)] if t.end_lat and t.end_lng else None,
+                    's': [float(t.start_lat), float(t.start_lng)] if t.start_lat is not None and t.start_lng is not None else None,
+                    'e': [float(t.end_lat), float(t.end_lng)] if t.end_lat is not None and t.end_lng is not None else None,
                 },
-                'sc': len(sp),
+                'sc': len(sp_ids),
+                'sp_ids': sp_ids,
                 'sh': _health_for_species(sp),
                 'sl': float(t.length) if t.length is not None else None,
                 'sd': float(t.depth_m) if t.depth_m is not None else None,
@@ -7486,8 +7948,8 @@ def public_dashboard_data(request):
         'provinces': result_provinces,
         's': {
             'total_assessments': len(assessments),
-        'total_transects': total_transects,
-        'avg_cover': round(cover_sum / cover_count, 1) if cover_count > 0 else 0,
+            'total_transects': len(unique_transects),
+            'avg_cover': round(cover_sum / cover_count, 1) if cover_count > 0 else 0,
         'total_species': len(species_set),
         'excellent': excellent,
         'good': good,

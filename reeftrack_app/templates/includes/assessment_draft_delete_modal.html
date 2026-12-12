@@ -1,0 +1,35 @@
+<div class="modal fade" id="draftDeleteModal" tabindex="-1" aria-hidden="true" aria-labelledby="draftDeleteTitle">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="border:none;border-radius:16px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.25);">
+            <div class="modal-header" style="background:linear-gradient(135deg,#ef4444,#dc2626);color:#fff;border:none;padding:1.1rem 1.25rem;">
+                <h6 class="modal-title fw-bold" id="draftDeleteTitle"><i class="fas fa-triangle-exclamation"></i> Delete Draft</h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="draftDeleteForm" method="POST">
+                {% csrf_token %}
+                <div class="modal-body" style="padding:1.5rem;">
+                    <p style="margin:0 0 .5rem;color:#334155;"><strong>Delete this saved draft?</strong></p>
+                    <p id="draftDeleteName" style="margin:0;color:#0f172a;font-weight:600;"></p>
+                    <p id="draftDeleteLocation" style="margin:.2rem 0 .75rem;color:#64748b;font-size:.8rem;"></p>
+                    <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:.85rem 1rem;color:#991b1b;font-size:.78rem;">
+                        <i class="fas fa-circle-info"></i> This will remove the draft and any files staged for it. This cannot be undone. Submitted assessments are not affected.
+                    </div>
+                </div>
+                <div class="modal-footer" style="border-top:1px solid #f1f5f9;padding:1rem 1.25rem;">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal" style="border-radius:8px;">Cancel</button>
+                    <button type="submit" class="btn btn-sm btn-danger" style="border-radius:8px;font-weight:600;"><i class="fas fa-trash-can"></i> Delete Draft</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+window.openDraftDeleteModal=function(id,name,location){
+    var form=document.getElementById('draftDeleteForm');
+    form.action='{% url 'delete_assessment_draft' 0 %}'.replace('/0/','/'+encodeURIComponent(String(id))+'/');
+    document.getElementById('draftDeleteName').textContent=name||'New assessment';
+    document.getElementById('draftDeleteLocation').textContent=location||'';
+    new bootstrap.Modal(document.getElementById('draftDeleteModal')).show();
+};
+</script>

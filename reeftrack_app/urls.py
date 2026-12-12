@@ -54,6 +54,7 @@ urlpatterns = [
     path('assessment/preview/', views.preview_assessment, name='preview_assessment'),
     path('assessment/confirm/', views.confirm_assessment, name='confirm_assessment'),
     path('assessment/my-assessments/', views.my_assessments, name='my_assessments'),
+    path('assessment/drafts/<str:draft_id>/delete/', views.delete_assessment_draft, name='delete_assessment_draft'),
     path('assessment/<int:assessment_id>/detail/', views.contributor_assessment_detail, name='contributor_assessment_detail'),
     path('assessment/<int:assessment_id>/edit/', views.edit_assessment, name='edit_assessment'),
     path('assessment/<int:assessment_id>/edit/confirm/', views.edit_confirm, name='edit_confirm'),

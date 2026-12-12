@@ -275,6 +275,19 @@ body{visibility:visible!important;opacity:1!important;overflow:hidden!important;
       </div>
     </div>
     <div class="rt-dash-card">
+      <div class="rt-dash-card-h"><i class="fas fa-heartbeat"></i> Reef Health Summary</div>
+      <div class="rt-dash-card-b">
+        <div class="rt-dash-hgrid">
+          <div class="rt-dash-hs"><div class="rt-dash-hc" style="color:#16a34a" id="hExc">0</div><div class="rt-dash-hl">Category A</div></div>
+          <div class="rt-dash-hs"><div class="rt-dash-hc" style="color:#2563eb" id="hGood">0</div><div class="rt-dash-hl">Category B</div></div>
+          <div class="rt-dash-hs"><div class="rt-dash-hc" style="color:#d97706" id="hFair">0</div><div class="rt-dash-hl">Category C</div></div>
+          <div class="rt-dash-hs"><div class="rt-dash-hc" style="color:#dc2626" id="hPoor">0</div><div class="rt-dash-hl">Category D</div></div>
+        </div>
+        <div class="rt-dash-sitesbox" id="topExc"></div>
+        <div class="rt-dash-sitesbox" id="topPoor"></div>
+      </div>
+    </div>
+    <div class="rt-dash-card">
       <div class="rt-dash-card-h"><i class="fas fa-map-marked-alt"></i> Barangay Details <button id="backToMuniBtn" class="rt-dash-tbtn" style="display:none;margin-left:auto;font-size:.65rem;padding:.15rem .5rem;" onclick="backToMuni()"><i class="fas fa-arrow-left"></i> Back</button></div>
       <div class="rt-dash-card-b" id="pDetails">
         <div class="rt-dash-empty"><i class="fas fa-map-marker-alt"></i><p>Click a marker on the map to view barangay details</p></div>
@@ -300,19 +313,6 @@ body{visibility:visible!important;opacity:1!important;overflow:hidden!important;
       <div class="rt-dash-card-b">
         <div class="rt-dash-chartbox"><canvas id="trendChart"></canvas></div>
         <div class="rt-dash-trendnote" id="trendInfo"><i class="fas fa-chart-bar"></i> Loading...</div>
-      </div>
-    </div>
-    <div class="rt-dash-card">
-      <div class="rt-dash-card-h"><i class="fas fa-heartbeat"></i> Reef Health Summary</div>
-      <div class="rt-dash-card-b">
-        <div class="rt-dash-hgrid">
-          <div class="rt-dash-hs"><div class="rt-dash-hc" style="color:#16a34a" id="hExc">0</div><div class="rt-dash-hl">Category A</div></div>
-          <div class="rt-dash-hs"><div class="rt-dash-hc" style="color:#2563eb" id="hGood">0</div><div class="rt-dash-hl">Category B</div></div>
-          <div class="rt-dash-hs"><div class="rt-dash-hc" style="color:#d97706" id="hFair">0</div><div class="rt-dash-hl">Category C</div></div>
-          <div class="rt-dash-hs"><div class="rt-dash-hc" style="color:#dc2626" id="hPoor">0</div><div class="rt-dash-hl">Category D</div></div>
-        </div>
-        <div class="rt-dash-sitesbox" id="topExc"></div>
-        <div class="rt-dash-sitesbox" id="topPoor"></div>
       </div>
     </div>
   </div>
@@ -350,7 +350,7 @@ var _hiddenMuniPins=[];
 var _preDrillView=null;
 var _firstLoc=true;
 var _aPage=0,_aFiltered=null,_aPP=10;
-var _tlPage=0,_tlFiltered=null,_tlPP=10;
+var _tlPage=0,_tlFiltered=null,_tlPP=10,_tlSelectedAssessmentId=null;
 var _latestProv=null;
 var _provsWithData={};
 var _provData=[];
@@ -1232,7 +1232,8 @@ function renderTlAList(){
   var h='';
   slice.forEach(function(a,i){
     var ac=HC[a.c]||'#6b7280';
-    h+='<div class="tl-a-item" onclick="window.SA('+a.id+')" data-idx="'+(start+i)+'"><span class="tl-a-date"><i class="fas fa-calendar-day"></i> '+_fmtMonth(a.d)+'</span><span class="tl-a-cov" style="color:'+ac+'">'+(a.cc!==null?a.cc+'%':'N/A')+'</span></div>';
+    var selected=_tlSelectedAssessmentId!==null&&String(_tlSelectedAssessmentId)===String(a.id);
+    h+='<div class="tl-a-item'+(selected?' active':'')+'" onclick="window.pickTlAssessment('+a.id+')" data-idx="'+(start+i)+'" title="Show transects for this day"><span class="tl-a-date"><i class="fas fa-calendar-day"></i> '+_fmtMonth(a.d)+'</span><span class="tl-a-cov" style="color:'+ac+'">'+(a.cc!==null?a.cc+'%':'N/A')+'</span></div>';
   });
   if(total>_tlPP){
     h+='<div class="rt-dash-pager"><button onclick="_tlPage--;renderTlAList();"'+(_tlPage===0?' disabled':'')+'><i class="fas fa-chevron-left"></i></button><span>'+(_tlPage+1)+' / '+totalPages+'</span><button onclick="_tlPage++;renderTlAList();"'+(_tlPage>=totalPages-1?' disabled':'')+'><i class="fas fa-chevron-right"></i></button></div>';
@@ -1288,7 +1289,7 @@ function buildTimeline(b, preserveLines){
   }else{
     info.textContent='Select a year or range to view transects';
   }
-  _tlFiltered=null;_tlPage=0;
+  _tlFiltered=null;_tlPage=0;_tlSelectedAssessmentId=null;
   document.getElementById('tlAList').innerHTML='';
 }
 
@@ -1309,7 +1310,7 @@ function tlRangeFilter(){
   showBLinesYear(selBrgy,null,from,to);
   document.getElementById('tlInfo').textContent='Showing transects from '+from+' to '+to;
   _tlFiltered=selBrgy.a.filter(function(a){var y=parseInt(a.d.split('-')[0]);return y>=from&&y<=to;}).sort(function(x,y){return new Date(y.d)-new Date(x.d);});
-  _tlPage=0;
+  _tlPage=0;_tlSelectedAssessmentId=null;
   renderTlAList();
 }
 
@@ -1321,7 +1322,7 @@ function pickTlYear(y){
   showBLinesYear(selBrgy,null,y,y);
   document.getElementById('tlInfo').textContent='Showing transects for '+y;
   _tlFiltered=selBrgy.a.filter(function(a){return parseInt(a.d.split('-')[0])===y;}).sort(function(x,y){return new Date(y.d)-new Date(x.d);});
-  _tlPage=0;
+  _tlPage=0;_tlSelectedAssessmentId=null;
   renderTlAList();
 }
 
@@ -1339,6 +1340,31 @@ function resetTimeline(){
   });
   showBLinesYear(selBrgy,null,latest,latest);
   document.getElementById('tlInfo').textContent='Showing transects for '+latest;
+  _tlSelectedAssessmentId=null;
+  _tlFiltered=selBrgy.a.filter(function(a){return parseInt(a.d.split('-')[0])===parseInt(latest);}).sort(function(x,y){return new Date(y.d)-new Date(x.d);});
+  _tlPage=0;
+  renderTlAList();
+}
+
+function showBLinesAssessment(a,bn){
+  tLayer.clearLayers();map.addLayer(tLayer);
+  if(!a)return;
+  (a.tr||[]).forEach(function(t){drawLine(t,a,bn);});
+}
+
+function pickTlAssessment(aid){
+  if(!selBrgy)return;
+  var a=null;
+  selBrgy.a.forEach(function(x){if(String(x.id)===String(aid))a=x;});
+  if(!a)return;
+  _tlSelectedAssessmentId=String(aid);
+  var year=parseInt(a.d.split('-')[0]);
+  document.getElementById('tlWrap').querySelectorAll('.tl-yr').forEach(function(el){
+    el.classList.toggle('active',parseInt(el.dataset.year)===year);
+  });
+  showBLinesAssessment(a,selBrgy.name);
+  document.getElementById('tlInfo').textContent='Showing transects for '+fmtDate(a.d);
+  renderTlAList();
 }
 
 function showBLinesYear(b,year,from,to){
@@ -1354,6 +1380,11 @@ function showLines(){
   if(!showT){if(map.hasLayer(tLayer))map.removeLayer(tLayer);return;}
   map.addLayer(tLayer);
   if(selBrgy){
+    if(_tlSelectedAssessmentId!==null){
+      var chosen=null;
+      selBrgy.a.forEach(function(x){if(String(x.id)===String(_tlSelectedAssessmentId))chosen=x;});
+      if(chosen){showBLinesAssessment(chosen,selBrgy.name);return;}
+    }
     var sorted=selBrgy.a.slice().sort(function(x,y){return new Date(y.d)-new Date(x.d);});
     if(sorted.length>0){sorted[0].tr.forEach(function(t){drawLine(t,sorted[0],selBrgy.name);});}
     return;
@@ -1537,7 +1568,8 @@ function backToMuni(){
   else if(hlLayer)hlLayer.clearLayers();
   document.getElementById('pDetails').innerHTML='<div class="rt-dash-empty"><i class="fas fa-map-marker-alt"></i><p>Click a marker on the map to view barangay details</p></div>';
   updChart(D.t);
-  updStats(D.s);
+  if(selMuni){updScopeStats([selMuni]);}
+  else{updStats(D.s);}
   updHealth(D.m);
   if(showT)showLines();
 }
@@ -1593,13 +1625,43 @@ function updStats(s){
   document.getElementById('hPoor').textContent=s.poor;
 }
 
+function _transectNum(v){
+  if(v===null||typeof v==='undefined'||v==='')return null;
+  var n=Number(v);return isFinite(n)?n:null;
+}
+function _canonicalTransectKey(m,b,t,idx){
+  var scope=(b&&b.id!=null)?String(b.id):((m&&m.id!=null)?String(m.id):'');
+  var s=t&&t.s&&t.s.s;
+  var e=t&&t.s&&t.s.e;
+  var depth=t.depth||'';
+  if(s&&e){
+    var p1=[_transectNum(s[0]),_transectNum(s[1])];
+    var p2=[_transectNum(e[0]),_transectNum(e[1])];
+    if(p1[0]!==null&&p1[1]!==null&&p2[0]!==null&&p2[1]!==null){
+      var first=p1,second=p2;
+      if(first[0]>second[0]||(first[0]===second[0]&&first[1]>second[1])){
+        first=p2;second=p1;
+      }
+      return ['coords',scope,first[0],first[1],second[0],second[1],depth].join('|');
+    }
+  }
+  return ['number',scope,(t.n!==null&&typeof t.n!=='undefined')?String(t.n):String(idx),depth].join('|');
+}
+
 function calcScopeStats(ms){
   var ta=0,tt=0,cs=0,cc=0,sp=0,ex=0,go=0,fa=0,po=0;
+  var transectSeen={};   // reused transects count once per unique location
+  var speciesSeen={};    // Tau = distinct hard-coral taxa, not summed per transect
   ms.forEach(function(m){m.b.forEach(function(b){b.a.forEach(function(a){
     ta++;var cv=a.cc;if(cv!==null){cs+=cv;cc++;}
     if(a.c==='excellent')ex++;else if(a.c==='good')go++;else if(a.c==='fair')fa++;else if(a.c==='poor')po++;
-    a.tr.forEach(function(t){tt++;sp+=(t.sc||0);});
+    a.tr.forEach(function(t,ti){
+      var key=_canonicalTransectKey(m,b,t,ti);
+      if(!transectSeen[key]){transectSeen[key]=1;tt++;}
+      (t.sp_ids||[]).forEach(function(id){speciesSeen[String(id)]=1;});
+    });
   });});});
+  sp=Object.keys(speciesSeen).length;
   return{ta:ta,tt:tt,avg:cc>0?Math.round(cs/cc*10)/10:0,sp:sp,ex:ex,go:go,fa:fa,po:po};
 }
 
@@ -1672,6 +1734,7 @@ function updChartBrgy(b){
 window.backToMuni=backToMuni;
 window.filterBrgyAssessments=filterBrgyAssessments;
 window.pickTlYear=pickTlYear;
+window.pickTlAssessment=pickTlAssessment;
 window.tlRangeFilter=tlRangeFilter;
 window.resetTimeline=resetTimeline;
 window.resetFilters=resetFilters;

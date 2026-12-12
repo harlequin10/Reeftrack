@@ -37,6 +37,13 @@
                 <form method="POST" enctype="multipart/form-data" id="uploadForm">
                     {% csrf_token %}
 
+                    {% if pending %}
+                    <div class="alert alert-info border mb-4">
+                        <i class="fas fa-floppy-disk me-1"></i>
+                        You have saved progress{% if pending.is_draft %} in this draft{% endif %}. Review or edit anything below before submitting.
+                    </div>
+                    {% endif %}
+
                     <!-- Assessment Info -->
                     <h6 class="mb-3"><i class="fas fa-info-circle text-success"></i> Assessment Info</h6>
                     <div class="row g-3 mb-4">
@@ -54,10 +61,10 @@
                                 {% for cm in custom_methodologies %}
                                 <option value="{{ cm.name }}" {% if pending.methodology == cm.name %}selected{% endif %}>{{ cm.name }}</option>
                                 {% endfor %}
-                                <option value="other" {% if pending.is_custom_methodology %}selected{% endif %}>Other</option>
+                                <option value="other" {% if pending.methodology == 'other' or pending.is_custom_methodology %}selected{% endif %}>Other</option>
                             </select>
                             <input type="text" class="form-control mt-2" name="methodology_other" id="methodology_other"
-                                   placeholder="e.g. Photo-Quadrat Survey" style="{% if not pending.is_custom_methodology %}display:none;{% endif %}" maxlength="100" value="{% if pending.is_custom_methodology %}{{ pending.methodology }}{% endif %}">
+                                   placeholder="e.g. Photo-Quadrat Survey" style="{% if pending.methodology != 'other' and not pending.is_custom_methodology %}display:none;{% endif %}" maxlength="100" value="{% if pending.methodology_other %}{{ pending.methodology_other }}{% elif pending.is_custom_methodology %}{{ pending.methodology }}{% endif %}">
                             <div class="form-text">Pick a method (e.g. Photo-Quadrat Survey) or choose Other and name it.</div>
                         </div>
                         <div class="col-md-4">
@@ -67,10 +74,10 @@
                                 {% for ma in methodology_authors %}
                                 <option value="{{ ma.name }}" {% if pending.methodology_author == ma.name %}selected{% endif %}>{{ ma.name }}</option>
                                 {% endfor %}
-                                <option value="other" {% if pending.is_custom_methodology_author %}selected{% endif %}>Other</option>
+                                <option value="other" {% if pending.methodology_author == 'other' or pending.is_custom_methodology_author %}selected{% endif %}>Other</option>
                             </select>
                             <input type="text" class="form-control mt-2" name="methodology_author_other" id="methodology_author_other"
-                                   placeholder="e.g. Licuanan et al. 2020" style="{% if not pending.is_custom_methodology_author %}display:none;{% endif %}" maxlength="150" value="{% if pending.is_custom_methodology_author %}{{ pending.methodology_author }}{% endif %}">
+                                   placeholder="e.g. Licuanan et al. 2020" style="{% if pending.methodology_author != 'other' and not pending.is_custom_methodology_author %}display:none;{% endif %}" maxlength="150" value="{% if pending.methodology_author_other %}{{ pending.methodology_author_other }}{% elif pending.is_custom_methodology_author and pending.methodology_author != 'other' %}{{ pending.methodology_author }}{% endif %}">
                             <div class="form-text">Only authors from approved assessments are listed. Choose Other to add a new author.</div>
                             <script>
                                 document.getElementById('methodology_select').addEventListener('change', function() {
@@ -190,7 +197,10 @@
                     <hr>
 
                     <div class="mt-3 text-end">
-                        <button type="submit" class="btn btn-success btn-lg">
+                        <button type="submit" name="action" value="save_draft" class="btn btn-outline-success btn-lg me-2" formnovalidate>
+                            <i class="fas fa-floppy-disk"></i> Save Draft
+                        </button>
+                        <button type="submit" name="action" value="next" class="btn btn-success btn-lg">
                             <i class="fas fa-arrow-right"></i> Next: Add Transects
                         </button>
                     </div>
@@ -328,20 +338,23 @@ document.getElementById('municipality').addEventListener('change', function() {
         });
 });
 
-// Restore selections on page load (returning from step 2)
+// Restore selections on page load (returning from step 2 / saved draft)
 (function() {
     var province = document.getElementById('province');
+    var pendingMunicipalityId = '{{ pending.municipality_id|default:'' }}';
+    var pendingBarangayId = '{{ pending.barangay_id|default:'' }}';
     if (province.value) {
         province.dispatchEvent(new Event('change'));
         // Delay municipality dispatch to wait for AJAX load
         setTimeout(function() {
             var muni = document.getElementById('municipality');
+            if (pendingMunicipalityId) muni.value = String(pendingMunicipalityId);
             if (muni.value) {
                 muni.dispatchEvent(new Event('change'));
                 // Restore barangay selection after AJAX
                 setTimeout(function() {
                     var brgy = document.getElementById('barangay');
-                    var selectedId = '{{ pending.barangay_id|default:'' }}';
+                    var selectedId = pendingBarangayId;
                     if (selectedId) {
                         for (var i = 0; i < brgy.options.length; i++) {
                             if (String(brgy.options[i].value) === String(selectedId)) {

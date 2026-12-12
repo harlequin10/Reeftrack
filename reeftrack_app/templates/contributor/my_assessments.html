@@ -123,9 +123,58 @@
             <input type="text" id="maSearch" placeholder="Search location...">
         </div>
     </div>
-    <a href="{% url 'upload_assessment' %}" class="ma-upload-btn">
-        <i class="fas fa-upload"></i> Upload New
+    <a href="{% url 'upload_assessment' %}?new=1" class="ma-upload-btn">
+        <i class="fas fa-plus"></i> Create New
     </a>
+</div>
+
+<!-- Saved session drafts -->
+<div class="ma-card mb-4" id="draftAssessments" style="margin-bottom:1rem;">
+    <div style="padding:1rem 1.25rem;border-bottom:1px solid #f1f5f9;display:flex;align-items:center;justify-content:space-between;gap:.75rem;">
+        <h5 style="margin:0;font-size:1rem;font-weight:800;color:var(--rt-navy);"><i class="fas fa-floppy-disk" style="color:#16a34a;"></i> Drafts</h5>
+        <span class="ma-badge ma-badge-submitted">{{ assessment_drafts|length }}</span>
+    </div>
+    {% if assessment_drafts %}
+    <div class="table-responsive">
+        <table class="ma-table">
+            <thead>
+                <tr><th>Location</th><th>Date</th><th>Transects</th><th>Last Saved</th><th>Status</th><th>Actions</th></tr>
+            </thead>
+            <tbody>
+                {% for d in assessment_drafts %}
+                <tr data-status="draft" data-search="{{ d.barangay_name }} {{ d.municipality_name }} {{ d.province_name }}">
+                    <td>
+                        <div class="ma-loc-name">{{ d.barangay_name }}</div>
+                        <div class="ma-loc-sub">
+                            {% if d.municipality_name %}{{ d.municipality_name }}{% endif %}
+                            {% if d.province_name %}{% if d.municipality_name %}, {% endif %}{{ d.province_name }}{% endif %}
+                        </div>
+                    </td>
+                    <td class="ma-date">{{ d.assessment_date|date:"M d, Y"|default:"—" }}</td>
+                    <td class="ma-metric">{{ d.transect_count }}</td>
+                    <td class="ma-date">{{ d.updated_at|slice:":10"|default:"—" }}</td>
+                    <td><span class="ma-badge ma-badge-submitted"><i class="fas fa-pen"></i> Draft</span></td>
+                    <td>
+                        <div class="ma-actions">
+                            <a href="{% url 'upload_assessment' %}?draft={{ d.id }}" class="ma-action-btn" title="Resume editing">
+                                <i class="fas fa-edit"></i> Resume
+                            </a>
+                            <button type="button" class="ma-action-btn ma-action-delete" title="Delete draft"
+                                    onclick="openDraftDeleteModal('{{ d.id|escapejs }}', '{{ d.barangay_name|escapejs }}', '{{ d.municipality_name|escapejs }}')">
+                                <i class="fas fa-trash"></i> Delete
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="ma-empty" style="padding:1.5rem;">
+        <p style="margin:0;">No saved drafts. Save an incomplete assessment to keep working on it later.</p>
+    </div>
+    {% endif %}
 </div>
 
 <!-- Table -->
@@ -192,13 +241,44 @@
     {% else %}
     <div class="ma-empty">
         <div class="ma-empty-icon"><i class="fas fa-clipboard"></i></div>
+        {% if assessment_drafts %}
+        <h5>No submitted assessments yet</h5>
+        <p>Resume a saved draft above or create a new assessment for another location.</p>
+        {% else %}
         <h5>No assessments yet</h5>
         <p>Upload your first assessment to get started.</p>
-        <a href="{% url 'upload_assessment' %}" class="ma-upload-btn">
-            <i class="fas fa-upload"></i> Upload Assessment
+        {% endif %}
+        <a href="{% url 'upload_assessment' %}?new=1" class="ma-upload-btn">
+            <i class="fas fa-plus"></i> Create New
         </a>
     </div>
     {% endif %}
+</div>
+
+<div class="modal fade" id="draftDeleteModal" tabindex="-1" aria-hidden="true" aria-labelledby="draftDeleteTitle">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="border:none;border-radius:16px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.25);">
+            <div class="modal-header" style="background:linear-gradient(135deg,#ef4444,#dc2626);color:#fff;border:none;padding:1.1rem 1.25rem;">
+                <h6 class="modal-title fw-bold" id="draftDeleteTitle"><i class="fas fa-triangle-exclamation"></i> Delete Draft</h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="draftDeleteForm" method="POST">
+                {% csrf_token %}
+                <div class="modal-body" style="padding:1.5rem;">
+                    <p style="margin:0 0 .5rem;color:#334155;"><strong>Delete this saved draft?</strong></p>
+                    <p id="draftDeleteName" style="margin:0;color:#0f172a;font-weight:600;"></p>
+                    <p id="draftDeleteLocation" style="margin:.2rem 0 .75rem;color:#64748b;font-size:.8rem;"></p>
+                    <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:.85rem 1rem;color:#991b1b;font-size:.78rem;">
+                        <i class="fas fa-circle-info"></i> This will remove the draft and any files staged for it. This cannot be undone. Submitted assessments are not affected.
+                    </div>
+                </div>
+                <div class="modal-footer" style="border-top:1px solid #f1f5f9;padding:1rem 1.25rem;">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal" style="border-radius:8px;">Cancel</button>
+                    <button type="submit" class="btn btn-sm btn-danger" style="border-radius:8px;font-weight:600;"><i class="fas fa-trash-can"></i> Delete Draft</button>
+                </div>
+            </form>
+        </div>
+    </div>
 </div>
 
 <div class="modal fade" id="rowDeleteModal" tabindex="-1" aria-hidden="true">
@@ -235,7 +315,7 @@
 
 <script src="{% static 'js/assessment_sync.js' %}"></script>
 <script>
-RTAssessmentSync.init({ role: 'contributor', csrfToken: '{{ csrf_token }}' });
+RTAssessmentSync.init({ role: '{{ user_role }}', csrfToken: '{{ csrf_token }}' });
 
 window.openDeleteModal=function(id,loc){
     document.getElementById('rowDeleteLoc').textContent=loc;
@@ -244,9 +324,17 @@ window.openDeleteModal=function(id,loc){
     new bootstrap.Modal(document.getElementById('rowDeleteModal')).show();
 };
 
+window.openDraftDeleteModal=function(id,name,location){
+    var form=document.getElementById('draftDeleteForm');
+    form.action='{% url 'delete_assessment_draft' 0 %}'.replace('/0/','/'+encodeURIComponent(String(id))+'/');
+    document.getElementById('draftDeleteName').textContent=name||'New assessment';
+    document.getElementById('draftDeleteLocation').textContent=location||'';
+    new bootstrap.Modal(document.getElementById('draftDeleteModal')).show();
+};
+
 document.addEventListener('DOMContentLoaded', function() {
     var chips = document.querySelectorAll('.ma-chip[data-filter]');
-    var rows = document.querySelectorAll('#maTable tbody tr[data-status]');
+    var rows = document.querySelectorAll('#maTable tbody tr[data-status], #draftAssessments tbody tr[data-status]');
     var search = document.getElementById('maSearch');
     var activeFilter = 'all';
 
@@ -267,8 +355,10 @@ document.addEventListener('DOMContentLoaded', function() {
     function filterRows() {
         var q = search ? search.value.toLowerCase() : '';
         rows.forEach(function(row) {
-            var matchFilter = activeFilter === 'all' || row.dataset.status === activeFilter;
-            var matchSearch = !q || row.dataset.search.toLowerCase().indexOf(q) > -1;
+            var matchFilter = row.dataset.status === 'draft'
+                ? activeFilter === 'all'
+                : (activeFilter === 'all' || row.dataset.status === activeFilter);
+            var matchSearch = !q || (row.dataset.search || '').toLowerCase().indexOf(q) > -1;
             row.style.display = matchFilter && matchSearch ? '' : 'none';
         });
     }

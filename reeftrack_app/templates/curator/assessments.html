@@ -218,7 +218,7 @@
             <p>Review, approve, and manage coral reef assessment submissions.</p>
         </div>
         <div class="am-header-right">
-            <a href="{% url 'upload_assessment' %}" class="am-btn am-btn-primary">
+            <a href="{% url 'upload_assessment' %}?new=1" class="am-btn am-btn-primary">
                 <i class="fas fa-plus"></i> New Assessment
             </a>
         </div>
@@ -350,6 +350,8 @@
             </div>
         </div>
     </form>
+
+{% include "includes/assessment_drafts_admin_curator.html" %}
 
 <div id="resultsContainer">
     {% include "curator/assessments/_results.html" %}
