@@ -73,6 +73,7 @@ guide_context="preview"    -> Step 3 (Preview & Confirm)
     .rt-ug-sub[open] summary{border-bottom:1px solid #e7eff0;border-radius:10px 10px 0 0;}
     .rt-ug-sub .rt-ug-code{border-radius:0 0 9px 9px;max-height:260px;}
     .rt-ug-sub-body{padding:.55rem .65rem;font-size:.71rem;color:#475569;line-height:1.5;}
+    .rt-ug-sub-media{padding:.65rem;}
     .rt-ug-samples{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:.55rem;}
     .rt-ug-sample{display:inline-flex;align-items:center;gap:.35rem;padding:.35rem .6rem;border-radius:8px;border:1px solid #cfe7e5;background:#f2fbfa;color:#0e7c86;font-size:.7rem;font-weight:700;text-decoration:none;}
     .rt-ug-sample:hover{background:#e6f7f5;color:#0b5f66;text-decoration:none;}
@@ -121,7 +122,7 @@ guide_context="preview"    -> Step 3 (Preview & Confirm)
         {% elif guide_context == 'preview' %}
         <div class="rt-ug-now"><i class="fas fa-eye"></i><div><strong>You are on Step 3 &mdash; Preview &amp; Confirm.</strong> Check the details and the CPCe summaries below. If something is wrong, go back. When everything is correct, confirm to submit for curator review.</div></div>
         {% else %}
-        <div class="rt-ug-now"><i class="fas fa-info-circle"></i><div><strong>You are on Step 1 &mdash; Assessment Info.</strong> Enter the assessment details and upload at least one assessment photo. The thesis PDF is optional; transect files come in Step 2.</div></div>
+        <div class="rt-ug-now"><i class="fas fa-info-circle"></i><div><strong>You are on Step 1 &mdash; Assessment Info.</strong> Enter the assessment details and upload photos of the contributors/team on site. The thesis PDF is optional; transect files come in Step 2.</div></div>
         {% endif %}
 
         <div class="rt-ug-steps">
@@ -169,39 +170,45 @@ guide_context="preview"    -> Step 3 (Preview & Confirm)
                     </div>
                     <div class="rt-ug-samples">
                         <a class="rt-ug-sample" href="{% static 'files/sample_cpc_format.xlsx' %}?v=3" download><i class="fas fa-file-excel"></i> Sample workbook (.xlsx)</a>
-                        <a class="rt-ug-sample" href="{% static 'files/PA280381.cpc' %}" download><i class="fas fa-file-code"></i> Sample .cpc</a>
-                        <a class="rt-ug-sample" href="{% static 'files/PA280381.JPG' %}" download><i class="fas fa-image"></i> Sample image (.JPG)</a>
+                        <a class="rt-ug-sample" href="{% static 'files/PA280381.cpc' %}?v=2" download><i class="fas fa-file-code"></i> Sample .cpc</a>
+                        <a class="rt-ug-sample" href="{% static 'files/PA280381.JPG' %}?v=2" download><i class="fas fa-image"></i> Sample image (.JPG)</a>
                     </div>
                 </div>
             </div>
         </div>
 
-        <div class="rt-ug-title"><i class="fas fa-images"></i> What a matched pair looks like</div>
-        <div class="rt-ug-visual-single">
-            <img class="rt-ug-visual-main" src="{% static 'files/PA280381_overlay.jpg' %}" alt="PA280381.JPG with 50 CPCe point markers overlaid from PA280381.cpc" loading="lazy">
-            <div class="rt-ug-visual-thumb"><img src="{% static 'files/PA280381.JPG' %}" alt="The original image PA280381.JPG" loading="lazy"><span>Original image</span></div>
-        </div>
-        <div class="rt-ug-visual-caption">
-            <span><strong>PA280381.JPG + PA280381.cpc</strong> &mdash; the same frame with its 50 CPCe points</span>
-            <span class="rt-ug-visual-hint"><i class="fas fa-magnifying-glass-plus"></i> Markers enlarged for clarity</span>
-        </div>
-        <div class="rt-ug-visual-note"><i class="fas fa-circle-info"></i> When the base filenames match, ReefTrack pairs the files and draws the <code>.cpc</code> points over the image, exactly like this. <strong>These sample files are synthetic examples for this guide, not real survey data.</strong> You still need at least 50 pairs per transect.</div>
+        <details class="rt-ug-sub">
+            <summary><i class="fas fa-images"></i> What a matched pair looks like</summary>
+            <div class="rt-ug-sub-media">
+                <div class="rt-ug-visual-single">
+                    <img class="rt-ug-visual-main" src="{% static 'files/PA280381_overlay.jpg' %}?v=2" alt="PA280381.JPG with its CPCe point markers overlaid from PA280381.cpc" loading="lazy">
+                    <div class="rt-ug-visual-thumb"><img src="{% static 'files/PA280381.JPG' %}?v=2" alt="The original image PA280381.JPG" loading="lazy"><span>Original image</span></div>
+                </div>
+                <div class="rt-ug-visual-caption">
+                    <span><strong>PA280381.JPG + PA280381.cpc</strong> &mdash; the same frame with its CPCe point markers</span>
+                    <span class="rt-ug-visual-hint"><i class="fas fa-magnifying-glass-plus"></i> Markers enlarged for clarity</span>
+                </div>
+                <div class="rt-ug-visual-note"><i class="fas fa-circle-info"></i> When the base filenames match, ReefTrack pairs the files and draws the <code>.cpc</code> points over the image, exactly like this. The downloadable samples show the accepted format; use your own CPCe exports for real submissions. You still need at least 50 pairs per transect.</div>
+            </div>
+        </details>
 
         <details class="rt-ug-sub">
             <summary><i class="fas fa-file-code"></i> See what a `.cpc` file looks like</summary>
-            <pre class="rt-ug-code">PA280381.JPG,PA280381.JPG,60000,45000,3000,2250
-TRANSECT,1
-DATE,2026-11-28
-OBSERVER,J. Dela Cruz
-POINTS,50
-<span class="c">50</span>
-<span class="c">5123,3387</span>
-<span class="c">4980,3412</span>
-<span class="c">&hellip; one row per annotated point (x,y) &hellip;</span>
-A,Acropora branching (ACB),point A
-B,Diploastrea heliopora (DIP),point B</pre>
+            <pre class="rt-ug-code">"PA280381.JPG","PA280381.JPG",60000,45000,12009,9012.001
+0,45005
+59965.02,45005
+59965.02,0
+0,0
+<span class="c">10</span>
+39302,24541
+48802,29955
+<span class="c">&hellip; one x,y row per point &hellip;</span>
+"A","DCA","Notes",""
+"B","PORM","Notes",""
+<span class="c">&hellip; one annotation row per point &hellip;</span>
+"J","SP","Notes",""</pre>
             <div class="rt-ug-sub-body">
-                Line 1 names the original image. The 6th line is the point count, followed by that many <code>x,y</code> rows and then the category annotations. CPCe writes this automatically &mdash; upload the files as exported, without editing.
+                Line 1 names the original image and the coordinate space CPCe used. The 6th line is the point count, followed by that many <code>x,y</code> rows, then one annotation row per point. CPCe writes this automatically &mdash; upload the files as exported, without editing.
             </div>
         </details>
 
@@ -269,7 +276,7 @@ Category                    Points    %
                 <div class="rt-ug-file-icon" style="background:#ecfdf5;color:#16a34a;"><i class="fas fa-image"></i></div>
                 <div>
                     <div class="rt-ug-file-name">Assessment photos <span class="rt-ug-tag rt-ug-tag-req">Required</span></div>
-                    <div class="rt-ug-file-meta">At least 1 underwater photo. Any common image format. Maximum 10 MB per photo.</div>
+                    <div class="rt-ug-file-meta">One or more photos of the contributors/team on site. Any common image format. Maximum 10 MB per photo.</div>
                 </div>
             </div>
             <div class="rt-ug-file">
@@ -287,7 +294,7 @@ Category                    Points    %
             <li><i class="fas fa-check"></i> Province, municipality, and barangay.</li>
             <li><i class="fas fa-check"></i> Author and any contributors.</li>
             <li><i class="fas fa-check"></i> Short description or notes about the survey.</li>
-            <li><i class="fas fa-check"></i> At least one assessment photo.</li>
+            <li><i class="fas fa-check"></i> At least one photo of the contributors/team on site.</li>
             <li><i class="fas fa-check"></i> Optional thesis PDF.</li>
         </ul>
 
