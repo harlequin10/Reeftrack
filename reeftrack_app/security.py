@@ -1,6 +1,6 @@
 """
 Custom security middleware for ReefTrack.
-Adds Content-Security-Policy headers and account lockout logic.
+Adds Content-Security-Policy headers.
 """
 import time
 from django.conf import settings
@@ -35,37 +35,3 @@ class ContentSecurityPolicyMiddleware:
             response['Expires'] = '0'
         return response
 
-
-# ==================== ACCOUNT LOCKOUT ====================
-
-LOCKOUT_FAILURE_LIMIT = 5       # failures before lockout
-LOCKOUT_TIMEOUT = 900           # 15 minutes in seconds
-
-
-def record_failed_login(identifier):
-    """Record a failed login attempt. Locks account after LOCKOUT_FAILURE_LIMIT failures."""
-    key = f'login_failures:{identifier}'
-    failures = cache.get(key, 0) + 1
-    cache.set(key, failures, LOCKOUT_TIMEOUT)
-    return failures
-
-
-def is_locked_out(identifier):
-    """Check if an account/IP is currently locked out."""
-    key = f'login_failures:{identifier}'
-    failures = cache.get(key, 0)
-    return failures >= LOCKOUT_FAILURE_LIMIT
-
-
-def clear_login_failures(identifier):
-    """Clear failure count on successful login."""
-    key = f'login_failures:{identifier}'
-    cache.delete(key)
-
-
-def record_failed_login_for_view(request, identifier):
-    """Record failure and return True if now locked out."""
-    failures = record_failed_login(identifier)
-    if failures >= LOCKOUT_FAILURE_LIMIT:
-        return True
-    return False

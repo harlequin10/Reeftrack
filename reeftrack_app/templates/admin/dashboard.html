@@ -79,6 +79,11 @@
     .dash-map-legend:empty{display:none;}
     .dash-map-legend span{display:inline-flex;align-items:center;}
     .dash-map-legend i{width:.7rem;height:.7rem;border-radius:50%;display:inline-block;margin-right:.3rem;}
+    .rt-transect-ttl{background:rgba(15,23,42,.9)!important;border:none!important;box-shadow:0 2px 10px rgba(0,0,0,.4)!important;border-radius:8px!important;padding:4px 10px!important;font-size:.7rem!important;font-weight:600!important;color:#fff!important;white-space:nowrap!important;pointer-events:none!important;}
+    .rt-dash-pop{font-size:.78rem;line-height:1.5;min-width:140px;}
+    .rt-dash-pop b{color:var(--rt-navy);}
+    .rt-dash-pop button{margin-top:.4rem;padding:.25rem .6rem;border-radius:6px;background:var(--rt-teal);color:#fff;border:none;font-size:.7rem;font-weight:600;cursor:pointer;}
+    .rt-dash-pop button:hover{background:var(--rt-navy-light);}
     .dash-map-badge{position:absolute;top:.8rem;left:.8rem;z-index:500;background:rgba(255,255,255,.96);border:1px solid var(--rt-border);border-radius:8px;padding:.3rem .65rem;font-size:.75rem;font-weight:600;color:var(--rt-navy);box-shadow:var(--rt-shadow);}
     .dash-clear-btn{font-size:.72rem;font-weight:600;color:var(--rt-coral-dark);background:none;border:none;padding:0;white-space:nowrap;}
     .dash-status-bar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--rt-sand-light);margin-bottom:.9rem;}
@@ -339,6 +344,7 @@
     if (!el || typeof L === 'undefined') return;
 
     var mapUrl = '{% url "admin_dashboard_map" %}';
+    var assessmentDetailUrl = '{% url "admin_assessment_detail" 0 %}';
     var statsUrl = '{% url "admin_dashboard_stats" %}';
     var map = L.map('dashMap', { scrollWheelZoom: true }).setView([12.8797, 121.7740], 6);
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
@@ -347,6 +353,7 @@
     var transectLayer = L.layerGroup().addTo(map);
 
     var STATUS_COLORS = { approved: '#198754', submitted: '#0d6efd', rejected: '#dc3545' };
+    var HEALTH_COLORS = { excellent: '#16a34a', good: '#2563eb', fair: '#d97706', poor: '#dc2626' };
     var COVERED_COLOR = '#198754';
     var BASE_STYLE = { color: '#94a3b8', weight: 1, opacity: .85, fillColor: '#e2e8f0', fillOpacity: .45 };
     var BASE_HOVER = { color: '#d97706', weight: 1.8, opacity: 1, fillColor: '#e2e8f0', fillOpacity: .55 };
@@ -372,7 +379,6 @@
     var selectedBarangayId = null;
     var selectedBarangayLayer = null;
     var scopeBoundary = null;
-    var _suppressMapClick = false;
 
     var badge = document.getElementById('dashMapBadge');
     var clearBtn = document.getElementById('dashClearMap');
@@ -520,7 +526,6 @@
                 layer.setStyle(tintStyle(item) || BASE_STYLE);
             });
             layer.on('click', function (e) {
-                _suppressMapClick = true;
                 if (e && e.originalEvent) e.originalEvent._covHandled = true;
                 L.DomEvent.stopPropagation(e);
                 if (kind === 'province') selectProvince(item.id);
@@ -555,7 +560,6 @@
             layer.bindTooltip(tooltip(item, 'barangay'), { sticky: true });
             layer.bindPopup(popupHtml(item));
             layer.on('click', function (e) {
-                _suppressMapClick = true;
                 if (e && e.originalEvent) e.originalEvent._covHandled = true;
                 L.DomEvent.stopPropagation(e);
                 selectBarangay(item);
@@ -596,7 +600,82 @@
         });
     }
 
-    // Shallow = cyan solid, deep = blue dashed, same colours as the public map.
+    function fmtTransectDate(value) {
+        var parts = String(value || '').split('-');
+        var months = ['January', 'February', 'March', 'April', 'May', 'June',
+            'July', 'August', 'September', 'October', 'November', 'December'];
+        if (parts.length !== 3) return value || '—';
+        var month = months[parseInt(parts[1], 10) - 1] || parts[1];
+        return month + ' ' + parseInt(parts[2], 10) + ', ' + parts[0];
+    }
+
+    function transectHealth(t) {
+        var health = t.sh || {};
+        return {
+            color: HEALTH_COLORS[health.label] || health.color || '#6b7280',
+            cover: (health.avg !== null && health.avg !== undefined && health.avg !== '')
+                ? health.avg : null,
+            label: health.category || 'Not rated',
+        };
+    }
+
+    function transectPopup(t, latest, barangayName) {
+        var h = transectHealth(t);
+        var cover = h.cover !== null ? Number(h.cover).toFixed(1) + '%' : '—';
+        var depth = t.depth === 'deep' ? 'Deep' : (t.depth === 'na' ? 'N/A' : 'Shallow');
+        var extra = '';
+        if (t.sl !== null && t.sl !== undefined) extra += '<br><b>Length:</b> ' + t.sl + ' m';
+        if (t.sd !== null && t.sd !== undefined) extra += '<br><b>Depth:</b> ' + t.sd + ' m';
+        return '<div class="rt-dash-pop">' +
+            '<b>Transect ' + t.n + ' — ' + depth + '</b>' +
+            '<br>' + esc(barangayName) +
+            '<br><b>Date:</b> ' + esc(fmtTransectDate(latest.date)) +
+            '<br><b>Condition:</b> <span style="color:' + h.color + ';font-weight:700;">' + esc(h.label) + '</span>' +
+            '<br><b>Average Coral Cover:</b> ' + cover +
+            '<br><b>Tau:</b> ' + (t.sc === null || t.sc === undefined ? '—' : t.sc) + extra +
+            (assessmentDetailUrl && latest.assessment_id
+                ? '<br><button type="button" onclick="window.location.href=\'' +
+                  assessmentDetailUrl.replace('/0/', '/' + latest.assessment_id + '/') + '\'">View Assessment</button>'
+                : '') +
+            '</div>';
+    }
+
+    function drawTransectLine(points, t, latest, barangayName, depth) {
+        var h = transectHealth(t);
+        var deep = depth === 'deep';
+        var summary = transectPopup(t, latest, barangayName);
+        var tip = '<b>Transect ' + t.n + ' (' + (deep ? 'deep' : 'shallow') + ')</b>' +
+            '<br><b>Coral Cover:</b> ' + (h.cover !== null ? Number(h.cover).toFixed(1) + '%' : '—') +
+            '<br><b>Tau:</b> ' + (t.sc === null || t.sc === undefined ? '—' : t.sc);
+
+        L.polyline(points, {
+            color: h.color, weight: 8, opacity: deep ? .14 : .2,
+            smoothFactor: 1, lineCap: 'round'
+        }).addTo(transectLayer);
+        var line = L.polyline(points, {
+            color: h.color, weight: 4, opacity: deep ? .7 : .95,
+            dashArray: deep ? '10 7' : null, smoothFactor: 1, lineCap: 'round'
+        });
+        line.bindTooltip(tip, { direction: 'center', className: 'rt-transect-ttl', sticky: true });
+        line.bindPopup(summary);
+        line.addTo(transectLayer);
+
+        var start = L.circleMarker(points[0], {
+            radius: 4, fillColor: '#8b5cf6', color: '#fff', weight: 1.5, fillOpacity: 1
+        });
+        start.bindTooltip('Start · ' + points[0][0].toFixed(5) + ', ' + points[0][1].toFixed(5),
+            { direction: 'top', offset: [0, -6] });
+        start.addTo(transectLayer);
+        var end = L.circleMarker(points[points.length - 1], {
+            radius: 4, fillColor: '#f472b6', color: '#fff', weight: 1.5, fillOpacity: 1
+        });
+        end.bindTooltip('End · ' + points[points.length - 1][0].toFixed(5) + ', ' + points[points.length - 1][1].toFixed(5),
+            { direction: 'bottom', offset: [0, 6] });
+        end.addTo(transectLayer);
+    }
+
+    // Shallow/deep are styled like Explore: coral-health colour, glow, dashed
+    // deep line, purple start and pink end markers, with assessment popups.
     function drawTransects() {
         transectLayer.clearLayers();
         transectShallow = 0;
@@ -610,17 +689,16 @@
             var latest = approvedTransects(item);
             if (!latest || !latest.transects) return;
             latest.transects.forEach(function (t) {
-                var label = item.name + ' · transect ' + t.n;
-                if (t.s && nearBarangay(lyr, t.s)) {
-                    L.polyline(t.s, { color: '#0dcaf0', weight: 4, opacity: 1 })
-                        .bindTooltip(label + ' (shallow)', { sticky: true })
-                        .addTo(transectLayer);
-                    transectShallow++;
+                var shallowLine = t.s && !Array.isArray(t.s) ? [t.s.s, t.s.e] : t.s;
+                var deepLine = t.d;
+                if (shallowLine && shallowLine.length && nearBarangay(lyr, shallowLine)) {
+                    drawTransectLine(shallowLine, t, latest, item.name, t.depth || 'shallow');
+                    if ((t.depth || 'shallow') === 'deep') transectDeep++;
+                    else transectShallow++;
                 }
-                if (t.d && nearBarangay(lyr, t.d)) {
-                    L.polyline(t.d, { color: '#0d6efd', weight: 4, opacity: 1, dashArray: '5 4' })
-                        .bindTooltip(label + ' (deep)', { sticky: true })
-                        .addTo(transectLayer);
+                // Backwards compatibility for older two-depth payloads.
+                if (deepLine && deepLine.length && nearBarangay(lyr, deepLine)) {
+                    drawTransectLine(deepLine, t, latest, item.name, 'deep');
                     transectDeep++;
                 }
             });
@@ -729,11 +807,13 @@
             parts.push('<span><i style="background:' + color + '"></i> Barangays with ' +
                 scope + 'assessments</span>');
         }
-        if (transectShallow > 0) {
-            parts.push('<span><i style="width:.9rem;height:3px;border-radius:2px;background:#0dcaf0"></i> Shallow transects (last approved)</span>');
-        }
-        if (transectDeep > 0) {
-            parts.push('<span><i style="width:.9rem;height:3px;border-radius:2px;background:#0d6efd"></i> Deep transects (last approved)</span>');
+        if (transectShallow > 0 || transectDeep > 0) {
+            parts.push('<span><i style="width:.9rem;height:3px;border-radius:2px;background:#16a34a"></i> Transect health A</span>');
+            parts.push('<span><i style="width:.9rem;height:3px;border-radius:2px;background:#2563eb"></i> B</span>');
+            parts.push('<span><i style="width:.9rem;height:3px;border-radius:2px;background:#d97706"></i> C</span>');
+            parts.push('<span><i style="width:.9rem;height:3px;border-radius:2px;background:#dc2626"></i> D</span>');
+            parts.push('<span><i style="background:#8b5cf6"></i> Start</span>');
+            parts.push('<span><i style="background:#f472b6"></i> End</span>');
         }
         lg.innerHTML = parts.join('');
     }
@@ -975,7 +1055,6 @@
     clearBtn.addEventListener('click', function (e) { e.preventDefault(); resetAll(); });
 
     map.on('click', function (e) {
-        if (_suppressMapClick) { _suppressMapClick = false; return; }
         if (e && e.originalEvent && e.originalEvent._covHandled) return;
         if (selectedBarangayId) {
             var lyr = layers[selectedBarangayId];

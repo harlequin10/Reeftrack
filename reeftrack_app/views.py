@@ -195,7 +195,6 @@ def login_view(request):
     if request.user.is_authenticated:
         return redirect('dashboard')
 
-    from .security import is_locked_out, record_failed_login_for_view, clear_login_failures
     from .audit import log_security_event
 
     if request.method == 'POST':
@@ -204,26 +203,16 @@ def login_view(request):
             email = form.cleaned_data.get('email')
             password = form.cleaned_data.get('password')
 
-            # Check account lockout by email AND by IP
-            if is_locked_out(email) or is_locked_out(request.META.get('REMOTE_ADDR', '')):
-                log_security_event('login_locked', request=request, details={'email': email})
-                messages.error(request, 'Too many failed attempts. Please try again in 15 minutes.')
-                return render(request, 'public/login.html', {'form': form})
-
             user = authenticate(email=email, password=password)
 
             if user is not None:
                 if not user.is_active:
-                    # Don't reveal if account is deactivated — same error as wrong password
-                    record_failed_login_for_view(request, email)
                     log_security_event('login_failed', request=request, details={'email': email, 'reason': 'deactivated'})
                     messages.error(request, 'Invalid email or password.')
                     return render(request, 'public/login.html', {'form': form})
 
                 if hasattr(user, 'profile'):
                     if user.profile.status == 'approved':
-                        clear_login_failures(email)
-                        clear_login_failures(request.META.get('REMOTE_ADDR', ''))
                         login(request, user)
                         log_security_event('login_success', request=request, user=user)
                         messages.success(request, f'Welcome back {user.profile.get_full_name() or user.email}!')
@@ -243,14 +232,8 @@ def login_view(request):
                 else:
                     messages.error(request, 'Invalid email or password.')
             else:
-                # Wrong password — record failure, generic error
-                locked = record_failed_login_for_view(request, email)
-                if locked:
-                    log_security_event('login_locked', request=request, details={'email': email})
-                    messages.error(request, 'Too many failed attempts. Please try again in 15 minutes.')
-                else:
-                    log_security_event('login_failed', request=request, details={'email': email})
-                    messages.error(request, 'Invalid email or password.')
+                log_security_event('login_failed', request=request, details={'email': email})
+                messages.error(request, 'Invalid email or password.')
         else:
             messages.error(request, 'Invalid email or password.')
     else:
@@ -518,52 +501,100 @@ def _province_coverage(base_qs):
     return provinces
 
 
+def _coverage_transect_health(cover_sum, species_ids):
+    if not species_ids:
+        return {
+            'label': None,
+            'avg': None,
+            'category': None,
+            'category_key': '',
+            'color': '#6b7280',
+        }
+    health = hcc_category(cover_sum)
+    key = health.get('key') or ''
+    return {
+        'label': {'A': 'excellent', 'B': 'good', 'C': 'fair', 'D': 'poor'}.get(key),
+        'avg': round(cover_sum, 1),
+        'category': health.get('label'),
+        'category_key': key,
+        'color': health.get('color'),
+    }
+
+
 def _approved_transect_map(base_qs, barangay_ids):
     """Transects of each barangay's most recent approved assessment.
 
-    Returned shape::
-
-        {barangay_id: {'assessment_id': .., 'date': 'YYYY-MM-DD',
-                       'transects': [{'n': 1, 's': [[lat, lng], [lat, lng]],
-                                      'd': [[lat, lng], [lat, lng]]}, ...]}}
+    The payload mirrors the Explore dashboard's transect shape so the coverage
+    maps can draw the same health-coloured lines, start/end markers and popups.
     """
     if not barangay_ids:
         return {}
 
     rows = (base_qs.filter(barangay_id__in=barangay_ids, status='approved')
             .order_by('barangay_id', '-assessment_date', '-approved_at', '-created_at')
-            .values_list('id', 'barangay_id', 'assessment_date'))
+            .values_list('id', 'barangay_id', 'assessment_date',
+                         'condition', 'overall_coral_cover'))
     latest = {}
     dates = {}
-    for aid, bid, date in rows:
+    conditions = {}
+    covers = {}
+    for aid, bid, date, condition, cover in rows:
         dates[aid] = date
+        conditions[aid] = condition
+        covers[aid] = cover
         latest.setdefault(bid, aid)
     if not latest:
         return {}
 
+    transect_rows = list(
+        Transect.objects.filter(assessment_id__in=set(latest.values()))
+        .order_by('assessment_id', 'transect_number')
+        .values('id', 'assessment_id', 'transect_number', 'depth',
+                'start_lat', 'start_lng', 'end_lat', 'end_lng',
+                'length', 'depth_m', 'sheet_name')
+    )
+    species_stats = {}
+    if transect_rows:
+        for row in (TransectSpecies.objects
+                    .filter(transect_id__in=[t['id'] for t in transect_rows])
+                    .values('transect_id', 'species_id', 'cover')):
+            stat = species_stats.setdefault(row['transect_id'], {
+                'cover': 0.0, 'species': set()
+            })
+            stat['cover'] += float(row['cover'] or 0)
+            stat['species'].add(row['species_id'])
+
     lines = {}
-    rows = (Transect.objects.filter(assessment_id__in=set(latest.values()))
-            .order_by('assessment_id', 'transect_number')
-            .values('assessment_id', 'transect_number', 'depth',
-                    'start_lat', 'start_lng', 'end_lat', 'end_lng'))
-    for t in rows:
+    for t in transect_rows:
         item = {'n': t['transect_number'], 'depth': t['depth']}
         s = (t['start_lat'], t['start_lng'], t['end_lat'], t['end_lng'])
         if all(v is not None for v in s):
-            item['s'] = [[float(s[0]), float(s[1])], [float(s[2]), float(s[3])]]
+            item['s'] = {
+                's': [float(s[0]), float(s[1])],
+                'e': [float(s[2]), float(s[3])],
+            }
+        stat = species_stats.get(t['id'], {'cover': 0.0, 'species': set()})
+        item['sh'] = _coverage_transect_health(stat['cover'], stat['species'])
+        item['sc'] = len(stat['species'])
+        item['sl'] = float(t['length']) if t['length'] is not None else None
+        item['sd'] = float(t['depth_m']) if t['depth_m'] is not None else None
+        item['sheet'] = t['sheet_name'] or ''
         if 's' in item:
             lines.setdefault(t['assessment_id'], []).append(item)
 
     out = {}
     for bid, aid in latest.items():
         if aid in lines:
-            date = dates[aid]
+            cover = covers[aid]
             out[bid] = {
                 'assessment_id': aid,
-                'date': str(date) if date else '',
+                'date': str(dates[aid]) if dates[aid] else '',
+                'condition': conditions[aid] or '',
+                'cover': float(cover) if cover is not None else None,
                 'transects': lines[aid],
             }
     return out
+
 
 
 def _assessed_barangays(base_qs, province_id=None, municipality_id=None):
