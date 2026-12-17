@@ -274,7 +274,7 @@ body{visibility:visible!important;opacity:1!important;overflow:hidden!important;
         </div>
       </div>
     </div>
-    <div class="rt-dash-card">
+    <div class="rt-dash-card" id="healthSummaryCard">
       <div class="rt-dash-card-h"><i class="fas fa-heartbeat"></i> Reef Health Summary</div>
       <div class="rt-dash-card-b">
         <div class="rt-dash-hgrid">
@@ -516,6 +516,7 @@ function load(f){
     if(hlLayer)hlLayer.clearLayers();
     document.getElementById('backToMuniBtn').style.display='none';
     document.getElementById('timelineCard').style.display='none';
+    setHealthSummaryVisible(!f.barangay_id);
     dispMarkers(d);
     drawBds();
     updStats(d.s);
@@ -826,6 +827,7 @@ function clickBrgy(id){
     showBDetails(b,m);buildTimeline(b);
     highlightLocation('barangay',b.id);
     syncFilters(m.province_id,m.id,b.id);
+    setHealthSummaryVisible(false);
     focusBrgy(b);
     if(window.innerWidth<=1024&&window.openSheet)window.openSheet();
   }else{
@@ -1049,6 +1051,7 @@ function autoDrillBrgy(bid){
       buildTimeline(bb);
       drawBds({barangay_id:bb.id});
       highlightLocation('barangay',bb.id);
+      setHealthSummaryVisible(false);
       focusBrgy(bb);
     },250);
   },30);
@@ -1060,6 +1063,7 @@ window.ZM=function(mid){
   if(!selMuni)_preDrillView={center:map.getCenter(),zoom:map.getZoom()};
   selMuni=m;selBrgy=null;map.closePopup();
   document.getElementById('backToMuniBtn').style.display='';
+  setHealthSummaryVisible(true);
   ensureBrgyGeo(mid,function(){
     drawBds({municipality_id:mid});
     highlightLocation('municipality',mid);
@@ -1081,7 +1085,7 @@ window.ZM=function(mid){
       var c=HC[b.lc]||'#6b7280';
       var ic=L.divIcon({className:'',html:'<div class="rt-dash-bm" style="border-color:'+c+'"><i class="fas fa-water"></i></div>',iconSize:[26,26],iconAnchor:[13,13]});
       var mk=L.marker([b.lat,b.lng],{icon:ic});
-      mk.on('click',function(){selBrgy=b;showBDetails(b,m);buildTimeline(b);highlightLocation('barangay',b.id);syncFilters(m.province_id,m.id,b.id);focusBrgy(b);if(window.innerWidth<=1024&&window.openSheet)window.openSheet();});
+      mk.on('click',function(){selBrgy=b;showBDetails(b,m);buildTimeline(b);highlightLocation('barangay',b.id);syncFilters(m.province_id,m.id,b.id);setHealthSummaryVisible(false);focusBrgy(b);if(window.innerWidth<=1024&&window.openSheet)window.openSheet();});
       bLayer.addLayer(mk);
     });
     updChartM(m);
@@ -1156,7 +1160,10 @@ function renderCpcePie(ov){
   });
 }
 function showBDetails(b,m){
+  setHealthSummaryVisible(false);
   document.getElementById('backToMuniBtn').style.display='';
+  updScopeStats([{b:[b]}]);
+  updChartBrgy(b);
   var el=document.getElementById('pDetails');
   var c=HC[b.lc]||'#6b7280';
   var allA=b.a.slice().sort(function(x,y){return new Date(y.d)-new Date(x.d);});
@@ -1208,7 +1215,6 @@ function showBDetails(b,m){
     '<button class="rt-dash-back-btn" onclick="backToMuni()"><i class="fas fa-globe"></i> Back to Municipality</button>';
   renderAList();
   renderCpcePie(la?la.ov:null);
-  updChartBrgy(b);
 }
 
 window.SA=function(aid){
@@ -1520,6 +1526,7 @@ function exitMuniView(){
   if(map.hasLayer(tLayer))map.removeLayer(tLayer);
   document.getElementById('timelineCard').style.display='none';
   document.getElementById('backToMuniBtn').style.display='none';
+  setHealthSummaryVisible(true);
   dispMarkers(D);
   drawBds();
   document.getElementById('pDetails').innerHTML='<div class="rt-dash-empty"><i class="fas fa-map-marker-alt"></i><p>Click a marker on the map to view barangay details</p></div>';
@@ -1537,6 +1544,7 @@ function backToMuni(){
   if(map.hasLayer(bLayer))map.removeLayer(bLayer);
   if(map.hasLayer(tLayer))map.removeLayer(tLayer);
   mCluster.clearLayers();
+  setHealthSummaryVisible(true);
   if(selMuni){
     map.addLayer(bLayer);
     selMuni.b.forEach(function(b){
@@ -1545,7 +1553,7 @@ function backToMuni(){
       var c=HC[b.lc]||'#6b7280';
       var ic=L.divIcon({className:'',html:'<div class="rt-dash-bm" style="border-color:'+c+'"><i class="fas fa-water"></i></div>',iconSize:[26,26],iconAnchor:[13,13]});
       var mk=L.marker([b.lat,b.lng],{icon:ic});
-      mk.on('click',function(){selBrgy=b;showBDetails(b,selMuni);buildTimeline(b);highlightLocation('barangay',b.id);syncFilters(selMuni.province_id,selMuni.id,b.id);if(window.innerWidth<=1024&&window.openSheet)window.openSheet();});
+      mk.on('click',function(){selBrgy=b;showBDetails(b,selMuni);buildTimeline(b);highlightLocation('barangay',b.id);syncFilters(selMuni.province_id,selMuni.id,b.id);setHealthSummaryVisible(false);if(window.innerWidth<=1024&&window.openSheet)window.openSheet();});
       bLayer.addLayer(mk);
     });
     document.getElementById('backToMuniBtn').style.display='';
@@ -1576,10 +1584,15 @@ function backToMuni(){
   if(selMuni)highlightLocation('municipality',selMuni.id);
   else if(hlLayer)hlLayer.clearLayers();
   document.getElementById('pDetails').innerHTML='<div class="rt-dash-empty"><i class="fas fa-map-marker-alt"></i><p>Click a marker on the map to view barangay details</p></div>';
-  updChart(D.t);
-  if(selMuni){updScopeStats([selMuni]);}
-  else{updStats(D.s);}
-  updHealth(D.m);
+  if(selMuni){
+    updChartM(selMuni);
+    updScopeStats([selMuni]);
+    updHealth([selMuni]);
+  }else{
+    updChart(D.t);
+    updStats(D.s);
+    updHealth(D.m);
+  }
   if(showT)showLines();
 }
 
@@ -1623,15 +1636,26 @@ function refreshIfChanged(){
 window.addEventListener('focus',refreshIfChanged);
 document.addEventListener('visibilitychange',function(){if(!document.hidden)refreshIfChanged();});
 
+function updHealthCounts(ms){
+  var ex=0,go=0,fa=0,po=0;
+  ms.forEach(function(m){m.b.forEach(function(b){
+    if(b.a&&b.a.length){
+      var lc=b.lc || (b.a[0]&&b.a[0].c) || '';
+      if(lc==='excellent')ex++;else if(lc==='good')go++;else if(lc==='fair')fa++;else if(lc==='poor')po++;
+    }
+  });});
+  document.getElementById('hExc').textContent=ex;
+  document.getElementById('hGood').textContent=go;
+  document.getElementById('hFair').textContent=fa;
+  document.getElementById('hPoor').textContent=po;
+}
+
 function updStats(s){
   document.getElementById('sTotalAssess').textContent=s.total_assessments;
   document.getElementById('sTotalTran').textContent=s.total_transects;
   document.getElementById('sAvgCover').textContent=s.avg_cover+'%';
   document.getElementById('sTotalSpecies').textContent=s.total_species;
-  document.getElementById('hExc').textContent=s.excellent;
-  document.getElementById('hGood').textContent=s.good;
-  document.getElementById('hFair').textContent=s.fair;
-  document.getElementById('hPoor').textContent=s.poor;
+  updHealthCounts(D.m);
 }
 
 function _transectNum(v){
@@ -1661,15 +1685,21 @@ function calcScopeStats(ms){
   var ta=0,tt=0,cs=0,cc=0,sp=0,ex=0,go=0,fa=0,po=0;
   var transectSeen={};   // reused transects count once per unique location
   var speciesSeen={};    // Tau = distinct hard-coral taxa, not summed per transect
-  ms.forEach(function(m){m.b.forEach(function(b){b.a.forEach(function(a){
-    ta++;var cv=a.cc;if(cv!==null){cs+=cv;cc++;}
-    if(a.c==='excellent')ex++;else if(a.c==='good')go++;else if(a.c==='fair')fa++;else if(a.c==='poor')po++;
-    a.tr.forEach(function(t,ti){
-      var key=_canonicalTransectKey(m,b,t,ti);
-      if(!transectSeen[key]){transectSeen[key]=1;tt++;}
-      (t.sp_ids||[]).forEach(function(id){speciesSeen[String(id)]=1;});
+  ms.forEach(function(m){m.b.forEach(function(b){
+    // Reef Health Summary: count each barangay by its latest assessment only.
+    if(b.a&&b.a.length){
+      var lc=b.lc || (b.a[0]&&b.a[0].c) || '';
+      if(lc==='excellent')ex++;else if(lc==='good')go++;else if(lc==='fair')fa++;else if(lc==='poor')po++;
+    }
+    b.a.forEach(function(a){
+      ta++;var cv=a.cc;if(cv!==null){cs+=cv;cc++;}
+      a.tr.forEach(function(t,ti){
+        var key=_canonicalTransectKey(m,b,t,ti);
+        if(!transectSeen[key]){transectSeen[key]=1;tt++;}
+        (t.sp_ids||[]).forEach(function(id){speciesSeen[String(id)]=1;});
+      });
     });
-  });});});
+  });});
   sp=Object.keys(speciesSeen).length;
   return{ta:ta,tt:tt,avg:cc>0?Math.round(cs/cc*10)/10:0,sp:sp,ex:ex,go:go,fa:fa,po:po};
 }
@@ -1684,6 +1714,11 @@ function updScopeStats(ms){
   document.getElementById('hGood').textContent=ss.go;
   document.getElementById('hFair').textContent=ss.fa;
   document.getElementById('hPoor').textContent=ss.po;
+}
+
+function setHealthSummaryVisible(show){
+  var el=document.getElementById('healthSummaryCard');
+  if(el)el.style.display=show?'':'none';
 }
 
 function updHealth(ms){
@@ -1773,6 +1808,7 @@ window.ZB=function(mid,bid){
     selBrgy=b;showBDetails(b,m);
     highlightLocation('barangay',b.id);
     syncFilters(m.province_id,m.id,b.id);
+    setHealthSummaryVisible(false);
     focusBrgy(b);
     showBLines(b);buildTimeline(b, true);
   },400);

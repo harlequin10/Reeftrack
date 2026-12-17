@@ -115,19 +115,19 @@
                     <span class="cov-seg cov-seg-rejected" id="covBarRejected" style="width:{% if cov_total %}{% widthratio cov_rejected cov_total 100 %}{% else %}0{% endif %}%"></span>
                 </div>
                 <div class="cov-rows">
-                    <a href="{{ cov_list_url }}{% if cov_filter_by_status %}?status=approved{% endif %}" class="cov-row-item">
+                    <a href="{{ cov_list_url }}{% if cov_filter_by_status %}?status=approved{% endif %}" id="covLinkApproved" class="cov-row-item">
                         <span class="cov-dot" style="background:#198754"></span>
                         <span class="cov-lbl">Approved</span>
                         <span class="cov-cnt" id="covCntApproved">{{ cov_approved }}</span>
                         <span class="cov-pct" id="covPctApproved">{% if cov_total %}{% widthratio cov_approved cov_total 100 %}{% else %}0{% endif %}%</span>
                     </a>
-                    <a href="{{ cov_list_url }}{% if cov_filter_by_status %}?status=submitted{% endif %}" class="cov-row-item">
+                    <a href="{{ cov_list_url }}{% if cov_filter_by_status %}?status=submitted{% endif %}" id="covLinkPending" class="cov-row-item">
                         <span class="cov-dot" style="background:#0d6efd"></span>
                         <span class="cov-lbl">Pending</span>
                         <span class="cov-cnt" id="covCntPending">{{ cov_pending }}</span>
                         <span class="cov-pct" id="covPctPending">{% if cov_total %}{% widthratio cov_pending cov_total 100 %}{% else %}0{% endif %}%</span>
                     </a>
-                    <a href="{{ cov_list_url }}{% if cov_filter_by_status %}?status=rejected{% endif %}" class="cov-row-item">
+                    <a href="{{ cov_list_url }}{% if cov_filter_by_status %}?status=rejected{% endif %}" id="covLinkRejected" class="cov-row-item">
                         <span class="cov-dot" style="background:#dc3545"></span>
                         <span class="cov-lbl">Rejected</span>
                         <span class="cov-cnt" id="covCntRejected">{{ cov_rejected }}</span>
@@ -178,6 +178,10 @@
     var history = [];
     var mapSeq = 0;
     var statsSeq = 0;
+    var selectedBarangayId = null;
+    var selectedBarangayLayer = null;
+    var scopeBoundary = null;
+    var _suppressMapClick = false;
 
     var badge = document.getElementById('covBadge');
     var clearBtn = document.getElementById('covClear');
@@ -240,7 +244,71 @@
             '</div>';
     }
 
+    function pointInRing(lng, lat, ring) {
+        var inside = false;
+        for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+            var xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+            var intersect = ((yi > lat) !== (yj > lat)) && (lng < (xj - xi) * (lat - yi) / ((yj - yi) || 1e-12) + xi);
+            if (intersect) inside = !inside;
+        }
+        return inside;
+    }
+    function pointInGeom(lng, lat, geom) {
+        if (!geom) return false;
+        if (geom.type === 'Polygon') return pointInRing(lng, lat, geom.coordinates[0] || []);
+        if (geom.type === 'MultiPolygon') {
+            for (var p = 0; p < (geom.coordinates || []).length; p++) {
+                if (pointInRing(lng, lat, (geom.coordinates[p] || [])[0] || [])) return true;
+            }
+        }
+        return false;
+    }
+    // Explore-style glow: keep the coverage colour, just glow more when selected.
+    function setPathGlow(lyr, color, strong) {
+        if (!lyr) return;
+        var glow = strong
+            ? 'drop-shadow(0 0 3px currentColor) drop-shadow(0 0 8px currentColor)'
+            : '';
+        var apply = function (path) {
+            if (!path) return;
+            path.style.color = color || COVERED_COLOR;
+            path.style.filter = glow;
+        };
+        if (lyr._path) apply(lyr._path);
+        if (lyr.eachLayer) lyr.eachLayer(function (child) { apply(child._path); });
+    }
+
+    function clearBarangaySelection(refresh) {
+        var had = selectedBarangayId != null;
+        if (selectedBarangayLayer && had) {
+            var prev = byId[selectedBarangayId];
+            if (prev) {
+                var c = barColor(prev);
+                selectedBarangayLayer.setStyle({ color: c, weight: 1.2, opacity: .95, fillColor: c, fillOpacity: .7 });
+            }
+            setPathGlow(selectedBarangayLayer, null, false);
+        }
+        selectedBarangayId = null;
+        selectedBarangayLayer = null;
+        if (refresh && had) { fetchStats(); updateChrome(); }
+    }
+    function selectBarangayLayer(id) {
+        if (selectedBarangayId === id) return;
+        clearBarangaySelection();
+        var layer = layers[id];
+        var item = byId[id];
+        if (!layer || !item) return;
+        selectedBarangayId = id;
+        selectedBarangayLayer = layer;
+        var c = barColor(item);
+        layer.setStyle({ color: c, weight: 3, opacity: 1, fillColor: c, fillOpacity: .85 });
+        setPathGlow(layer, c, true);
+        if (layer.bringToFront) layer.bringToFront();
+    }
+
     function clearAll() {
+        clearBarangaySelection();
+        scopeBoundary = null;
         baseLayers.forEach(function (l) { map.removeLayer(l); });
         Object.keys(layers).forEach(function (id) { map.removeLayer(layers[id]); });
         baseLayers = []; baseById = {}; baseLayerById = {}; layers = {}; byId = {};
@@ -259,7 +327,10 @@
             layer.on('mouseout', function () {
                 layer.setStyle(tintStyle(item) || BASE_STYLE);
             });
-            layer.on('click', function () {
+            layer.on('click', function (e) {
+                _suppressMapClick = true;
+                if (e && e.originalEvent) e.originalEvent._covHandled = true;
+                L.DomEvent.stopPropagation(e);
                 if (kind === 'province') selectProvince(item.id);
                 else selectMunicipality(item.id);
             });
@@ -291,9 +362,25 @@
             });
             layer.bindTooltip(tooltip(item, 'barangay'), { sticky: true });
             layer.bindPopup(popupHtml(item));
-            layer.on('click', function () { selectBarangay(item); });
-            layer.on('mouseover', function () { layer.setStyle({ weight: 2.2, fillOpacity: .85 }); });
-            layer.on('mouseout', function () { layer.setStyle({ weight: 1.2, fillOpacity: .7 }); });
+            layer.on('click', function (e) {
+                _suppressMapClick = true;
+                if (e && e.originalEvent) e.originalEvent._covHandled = true;
+                L.DomEvent.stopPropagation(e);
+                selectBarangay(item);
+            });
+            layer.on('mouseover', function () {
+                if (selectedBarangayId === item.id) return;
+                layer.setStyle({ weight: 2.2, fillOpacity: .85 });
+            });
+            layer.on('mouseout', function () {
+                if (selectedBarangayId === item.id) {
+                    var c = barColor(item);
+                    layer.setStyle({ color: c, weight: 3, opacity: 1, fillColor: c, fillOpacity: .85 });
+                    return;
+                }
+                var c2 = barColor(item);
+                layer.setStyle({ color: c2, weight: 1.2, opacity: .95, fillColor: c2, fillOpacity: .7 });
+            });
             layers[item.id] = layer;
         });
         applyVisibility();
@@ -404,11 +491,15 @@
             if (d.municipalities) populateMunicipalities(d.municipalities);
             clearAll();
             level = d.level || 'province';
+            scopeBoundary = null;
             if (level === 'barangay') {
+                scopeBoundary = d.municipality_boundary || null;
                 drawBaseBoundary(d.municipality_boundary);
             } else if (level === 'municipality') {
                 drawBase(d.municipalities || [], 'municipality');
+                scopeBoundary = window.__covSelectedProvinceBoundary || null;
             } else {
+                window.__covSelectedProvinceBoundary = null;
                 drawBase(d.provinces || [], 'province');
             }
             drawBarangays(d.barangays || []);
@@ -423,9 +514,12 @@
     function selectBarangay(item) {
         var lyr = layers[item.id];
         if (!lyr) return;
+        selectBarangayLayer(item.id);
         var b = lyr.getBounds();
         if (b && b.isValid()) map.fitBounds(b, { padding: [40, 40], maxZoom: 14 });
         lyr.openPopup();
+        // Like Explore: scope the summary numbers to the selected barangay.
+        fetchStats();
     }
 
     function updateLegend() {
@@ -458,12 +552,25 @@
     function scopeText(d) {
         var provName = (provId && provSel && provSel.selectedIndex >= 0)
             ? provSel.options[provSel.selectedIndex].text : '';
+        if (selectedBarangayId && d.label) return d.label;
         if (munId) return (provName ? provName + ' — ' : '') + (d.label || 'Selected municipality');
         if (provId) return d.label || provName || 'Selected province';
         return 'All provinces';
     }
 
+    function buildCovQuery(status) {
+        var parts = [status];
+        if (provId) parts.push('province=' + provId);
+        if (munId) parts.push('municipality=' + munId);
+        if (selectedBarangayId) parts.push('barangay=' + selectedBarangayId);
+        return '?' + parts.join('&');
+    }
+
     function updateNumbers(d) {
+        [['covLinkApproved', 'approved'], ['covLinkPending', 'submitted'], ['covLinkRejected', 'rejected']].forEach(function (pair) {
+            var a = document.getElementById(pair[0]);
+            if (a) a.setAttribute('href', a.getAttribute('href').split('?')[0] + buildCovQuery(pair[1]));
+        });
         setNum('covCntApproved', d.approved);
         setNum('covCntPending', d.pending);
         setNum('covCntRejected', d.rejected);
@@ -515,6 +622,7 @@
         var params = [];
         if (provId) params.push('province_id=' + provId);
         if (munId) params.push('municipality_id=' + munId);
+        if (selectedBarangayId) params.push('barangay_id=' + selectedBarangayId);
         var url = statsUrl + (params.length ? ('?' + params.join('&')) : '');
         fetch(url).then(function (r) { return r.json(); }).then(function (d) {
             if (seq !== statsSeq) return;  // ignore out-of-order responses
@@ -547,6 +655,7 @@
     }
 
     function restoreState(s) {
+        clearBarangaySelection();
         statusFilter = s.statusFilter;
         if (statusSel) statusSel.value = statusFilter;
         provId = s.provId;
@@ -575,6 +684,9 @@
 
     function selectProvince(id) {
         pushHistory();
+        clearBarangaySelection();
+        var prev = baseById[id];
+        window.__covSelectedProvinceBoundary = (prev && prev.boundary) ? prev.boundary : window.__covSelectedProvinceBoundary;
         provId = id;
         munId = null;
         if (provSel) provSel.value = String(id);
@@ -584,6 +696,7 @@
 
     function selectMunicipality(id) {
         pushHistory();
+        clearBarangaySelection();
         munId = id;
         if (munSel) munSel.value = String(id);
         reloadMap();
@@ -592,6 +705,7 @@
 
     function backToMunicipalities() {
         pushHistory();
+        clearBarangaySelection();
         munId = null;
         if (munSel) munSel.value = '';
         reloadMap();
@@ -600,8 +714,10 @@
 
     function backToProvinces(record) {
         if (record !== false) pushHistory();
+        clearBarangaySelection();
         provId = null;
         munId = null;
+        window.__covSelectedProvinceBoundary = null;
         if (provSel) provSel.value = '';
         munSel.innerHTML = '<option value="">All municipalities</option>';
         munSel.disabled = true;
@@ -627,6 +743,7 @@
     if (statusSel) statusSel.addEventListener('change', function () {
         if (this.value === statusFilter) return;
         pushHistory();
+        clearBarangaySelection();
         statusFilter = this.value;
         applyVisibility();
         updateLegend();
@@ -643,6 +760,26 @@
     });
     if (undoBtn) undoBtn.addEventListener('click', function (e) { e.preventDefault(); undo(); });
     clearBtn.addEventListener('click', function (e) { e.preventDefault(); resetAll(); });
+
+    map.on('click', function (e) {
+        if (_suppressMapClick) { _suppressMapClick = false; return; }
+        if (e && e.originalEvent && e.originalEvent._covHandled) return;
+        if (selectedBarangayId) {
+            var lyr = layers[selectedBarangayId];
+            if (lyr) {
+                var b = lyr.getBounds();
+                if (b && b.isValid() && b.pad(0.05).contains(e.latlng)) {
+                    clearBarangaySelection(true);
+                    return;
+                }
+            }
+            clearBarangaySelection(true);
+        }
+        if (!provId && !munId) return;
+        if (scopeBoundary && scopeBoundary.coordinates && pointInGeom(e.latlng.lng, e.latlng.lat, scopeBoundary)) return;
+        if (munId) backToMunicipalities();
+        else if (provId) backToProvinces();
+    });
 
     updateUndo();
     reloadMap();

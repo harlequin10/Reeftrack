@@ -335,14 +335,16 @@ def complete_google_profile(request):
 
     return render(request, 'profile/complete_google.html', {'form': form})
 
-def _dashboard_assessment_summary(province_id=None, municipality_id=None, base_qs=None):
-    """Assessment stats (optionally scoped to a province/municipality) plus the
-    recent approved/pending lists used by the admin dashboard."""
+def _dashboard_assessment_summary(province_id=None, municipality_id=None, base_qs=None, barangay_id=None):
+    """Assessment stats (optionally scoped to a province/municipality/barangay)
+    plus the recent approved/pending lists used by the admin dashboard."""
     from django.utils import timezone
     from datetime import timedelta
 
     qs = base_qs if base_qs is not None else Assessment.objects.all()
-    if municipality_id:
+    if barangay_id:
+        qs = qs.filter(barangay_id=barangay_id)
+    elif municipality_id:
         qs = qs.filter(municipality_id=municipality_id)
     elif province_id:
         qs = qs.filter(municipality__province_id=province_id)
@@ -439,6 +441,14 @@ def _coverage_map_ids(request):
     if municipality_id and not str(municipality_id).isdigit():
         municipality_id = None
     return province_id, municipality_id
+
+
+def _stats_barangay_id(request):
+    """Optional barangay scope for dashboard status numbers (map click)."""
+    barangay_id = request.GET.get('barangay_id') or None
+    if barangay_id and not str(barangay_id).isdigit():
+        barangay_id = None
+    return barangay_id
 
 
 def _coverage_map_payload(base_qs, province_id=None, municipality_id=None):
@@ -630,12 +640,15 @@ def _municipality_coverage(province_id, base_qs):
     return municipalities
 
 
-def _dashboard_stats_payload(base_qs, province_id=None, municipality_id=None):
+def _dashboard_stats_payload(base_qs, province_id=None, municipality_id=None, barangay_id=None):
     """Numeric status summary (optionally scoped) for dashboard maps."""
     summary = _dashboard_assessment_summary(
-        province_id, municipality_id, base_qs=base_qs)
+        province_id, municipality_id, base_qs=base_qs, barangay_id=barangay_id)
     label = None
-    if municipality_id:
+    if barangay_id:
+        b = Barangay.objects.filter(id=barangay_id).only('name').first()
+        label = b.name if b else None
+    elif municipality_id:
         m = Municipality.objects.filter(id=municipality_id).only('name').first()
         label = m.name if m else None
     elif province_id:
@@ -666,8 +679,9 @@ def curator_dashboard_map(request):
 def curator_dashboard_stats(request):
     """AJAX: assessment status summary for the curator coverage map."""
     province_id, municipality_id = _coverage_map_ids(request)
+    barangay_id = _stats_barangay_id(request)
     return JsonResponse(_dashboard_stats_payload(
-        Assessment.objects.all(), province_id, municipality_id))
+        Assessment.objects.all(), province_id, municipality_id, barangay_id))
 
 
 @login_required
@@ -697,10 +711,14 @@ def admin_dashboard_stats(request):
 
     province_id = request.GET.get('province_id') or None
     municipality_id = request.GET.get('municipality_id') or None
-    summary = _dashboard_assessment_summary(province_id, municipality_id)
+    barangay_id = _stats_barangay_id(request)
+    summary = _dashboard_assessment_summary(province_id, municipality_id, barangay_id=barangay_id)
 
     label = None
-    if municipality_id:
+    if barangay_id:
+        b = Barangay.objects.filter(id=barangay_id).first()
+        label = b.name if b else None
+    elif municipality_id:
         m = Municipality.objects.filter(id=municipality_id).first()
         label = m.name if m else None
     elif province_id:
@@ -5275,6 +5293,7 @@ def _admin_assessments_filter_context(request):
     search_query = request.GET.get('search', '')
     municipality_filter = request.GET.get('municipality', '')
     province_filter = request.GET.get('province', '')
+    barangay_filter = request.GET.get('barangay', '')
     date_from = request.GET.get('date_from', '')
     date_to = request.GET.get('date_to', '')
     sort_by = request.GET.get('sort', '-assessment_date')
@@ -5315,6 +5334,8 @@ def _admin_assessments_filter_context(request):
         assessments = assessments.filter(municipality__id=municipality_filter)
     if province_filter:
         assessments = assessments.filter(municipality__province__id=province_filter)
+    if barangay_filter:
+        assessments = assessments.filter(barangay__id=barangay_filter)
     if date_from:
         try:
             assessments = assessments.filter(assessment_date__gte=date_from)
@@ -5373,6 +5394,7 @@ def _admin_assessments_filter_context(request):
         'search_query': search_query,
         'municipality_filter': municipality_filter,
         'province_filter': province_filter,
+        'barangay_filter': barangay_filter,
         'date_from': date_from,
         'date_to': date_to,
         'sort_by': sort_by,
@@ -7084,6 +7106,7 @@ def _curator_assessments_filter_context(request):
     search_query = request.GET.get('search', '')
     municipality_filter = request.GET.get('municipality', '')
     province_filter = request.GET.get('province', '')
+    barangay_filter = request.GET.get('barangay', '')
     date_from = request.GET.get('date_from', '')
     date_to = request.GET.get('date_to', '')
     sort_by = request.GET.get('sort', '-assessment_date')
@@ -7124,6 +7147,8 @@ def _curator_assessments_filter_context(request):
         assessments = assessments.filter(municipality__id=municipality_filter)
     if province_filter:
         assessments = assessments.filter(municipality__province__id=province_filter)
+    if barangay_filter:
+        assessments = assessments.filter(barangay__id=barangay_filter)
     if date_from:
         try:
             assessments = assessments.filter(assessment_date__gte=date_from)
@@ -7178,6 +7203,7 @@ def _curator_assessments_filter_context(request):
         'search_query': search_query,
         'municipality_filter': municipality_filter,
         'province_filter': province_filter,
+        'barangay_filter': barangay_filter,
         'date_from': date_from,
         'date_to': date_to,
         'sort_by': sort_by,
